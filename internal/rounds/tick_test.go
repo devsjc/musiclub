@@ -19,7 +19,7 @@ func TestTickAdvancesSubmittingToVoting(t *testing.T) {
 	require.NoError(t, s.SetTheme(ctx, club.ID, r.ID, r.PickerID, "Rain"))
 
 	// Time passes, but deadline not met and player hasn't submitted
-	require.NoError(t, s.Tick(ctx, s.now()))
+	require.NoError(t, s.rounds.AdvancePhases(ctx, s.now()))
 	r, err = s.rounds.Get(ctx, club.ID, r.ID)
 	require.NoError(t, err)
 	require.Equal(t, domain.PhaseSubmitting, r.Phase)
@@ -31,13 +31,13 @@ func TestTickAdvancesSubmittingToVoting(t *testing.T) {
 	require.NoError(t, err)
 
 	// Since sam is the only player and has submitted, Tick should advance to voting
-	require.NoError(t, s.Tick(ctx, s.now()))
+	require.NoError(t, s.rounds.AdvancePhases(ctx, s.now()))
 	r, err = s.rounds.Get(ctx, club.ID, r.ID)
 	require.NoError(t, err)
 	require.Equal(t, domain.PhaseVoting, r.Phase)
-	require.NotNil(t, r.VotingDueAt)
+	require.NotNil(t, r.DueAt)
 	wantDue := s.now().AddDate(0, 0, 14) // default voting days is 14
-	require.True(t, r.VotingDueAt.Equal(wantDue))
+	require.True(t, r.DueAt.Equal(wantDue))
 
 	// Submissions should have assigned positions
 	sub, err := s.subs.ByPlayer(ctx, club.ID, r.ID, sam.ID)
@@ -60,7 +60,7 @@ func TestTickAdvancesSubmittingByDeadline(t *testing.T) {
 
 	// Submitting deadline is in 14 days. Advance time 15 days.
 	future := s.now().AddDate(0, 0, 15)
-	require.NoError(t, s.Tick(ctx, future))
+	require.NoError(t, s.rounds.AdvancePhases(ctx, future))
 
 	r, err = s.rounds.Get(ctx, club.ID, r.ID)
 	require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestTickAdvancesVotingToReviewByDeadline(t *testing.T) {
 
 	// Submitting deadline is in 14 days. Advance time 15 days.
 	future := s.now().AddDate(0, 0, 15)
-	require.NoError(t, s.Tick(ctx, future))
+	require.NoError(t, s.rounds.AdvancePhases(ctx, future))
 
 	r, err = s.rounds.Get(ctx, club.ID, r.ID)
 	require.NoError(t, err)
@@ -85,7 +85,7 @@ func TestTickAdvancesVotingToReviewByDeadline(t *testing.T) {
 
 	// Voting deadline is in another 14 days. Advance time 30 days total.
 	futureVoting := s.now().AddDate(0, 0, 30)
-	require.NoError(t, s.Tick(ctx, futureVoting))
+	require.NoError(t, s.rounds.AdvancePhases(ctx, futureVoting))
 
 	r, err = s.rounds.Get(ctx, club.ID, r.ID)
 	require.NoError(t, err)

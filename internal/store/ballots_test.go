@@ -10,27 +10,35 @@ import (
 	"musiclub/internal/domain"
 )
 
-func newVotingRound(t *testing.T) (*subsEnv, *Ballots, domain.Submission, domain.Submission) {
+// newVotingRound has three songs, by sam, kit and pat, and is open for voting.
+func newVotingRound(t *testing.T) (e *subsEnv, ballots *Ballots, pat domain.Player, subs [3]domain.Submission) {
 	t.Helper()
-	e := newSubs(t)
+	e = newSubs(t)
 	ctx := context.Background()
-
-	sub1, err := e.subs.Create(ctx, e.club.ID, e.round.ID, e.sam.ID, song("1"), t0)
-	require.NoError(t, err)
-	sub2, err := e.subs.Create(ctx, e.club.ID, e.round.ID, e.kit.ID, song("2"), t0)
-	require.NoError(t, err)
-
-	voteDue := t0.AddDate(0, 0, 14)
-	_, err = e.rounds.db.Exec(`UPDATE rounds SET phase = 'voting', voting_due_at = ? WHERE id = ?`,
-		voteDue.UTC().Format(sqliteTime), e.round.ID)
-	require.NoError(t, err)
-
-	ballots := NewBallots(e.rounds.db)
-	return e, ballots, sub1, sub2
+	pat = e.player(t, e.club, "pat")
+	for i, p := range []domain.Player{e.sam, e.kit, pat} {
+		var err error
+		subs[i], err = e.subs.Create(ctx, e.club.ID, e.round.ID, p.ID, song(p.Name), t0)
+		require.NoError(t, err)
+	}
+	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, e.round.ID, t0))
+	return e, NewBallots(e.rounds.db), pat, subs
 }
 
-func TestBallotsCreateAndByVoter(t *testing.T) {
-	e, ballots, sub1, sub2 := newVotingRound(t)
+// truth guesses every song correctly, except the voter's own.
+func truth(voterID int64, subs ...domain.Submission) map[int64]int64 {
+	out := map[int64]int64{}
+	for _, sub := range subs {
+		if sub.PlayerID != voterID {
+			out[sub.ID] = sub.PlayerID
+		}
+	}
+	return out
+}
+
+func TestBallotsCreate(t *testing.T) {
+	e, ballots, pat, subs := newVotingRound(t)
+	sub2, sub1 := subs[1], subs[2]
 	ctx := context.Background()
 
 	b := domain.Ballot{
@@ -40,9 +48,7 @@ func TestBallotsCreateAndByVoter(t *testing.T) {
 		FavoriteComment:      "Awesome",
 		BestFitSubmissionID:  sub1.ID,
 		BestFitComment:       "Fits the theme",
-		Guesses: []domain.Guess{
-			{SubmissionID: sub2.ID, GuessedPlayerID: e.kit.ID},
-		},
+		Guesses:              truth(e.sam.ID, subs[:]...),
 	}
 
 	require.NoError(t, ballots.Create(ctx, e.club.ID, b, t0))
@@ -51,27 +57,26 @@ func TestBallotsCreateAndByVoter(t *testing.T) {
 	err := ballots.Create(ctx, e.club.ID, b, t0.Add(time.Hour))
 	require.ErrorIs(t, err, ErrAlreadyVoted)
 
-	// ByVoter
-	got, err := ballots.ByVoter(ctx, e.club.ID, e.round.ID, e.sam.ID)
-	require.NoError(t, err)
-	require.Equal(t, e.sam.ID, got.VoterID)
-	require.Equal(t, sub2.ID, got.FavoriteSubmissionID)
-	require.Equal(t, "Awesome", got.FavoriteComment)
-	require.Equal(t, sub1.ID, got.BestFitSubmissionID)
-	require.Equal(t, "Fits the theme", got.BestFitComment)
-	require.Len(t, got.Guesses, 1)
-	require.Equal(t, sub2.ID, got.Guesses[0].SubmissionID)
-	require.Equal(t, e.kit.ID, got.Guesses[0].GuessedPlayerID)
+	// Once, whole
+	var got domain.Ballot
+	var n, guesses int
+	require.NoError(t, e.rounds.db.QueryRow(`SELECT COUNT(*), voter_id, favorite_submission_id, favorite_comment, best_fit_submission_id, best_fit_comment,
+		(SELECT COUNT(*) FROM guesses) FROM ballots`).Scan(
+		&n, &got.VoterID, &got.FavoriteSubmissionID, &got.FavoriteComment, &got.BestFitSubmissionID, &got.BestFitComment, &guesses))
+	require.Equal(t, 1, n)
+	require.Equal(t, 2, guesses)
+	got.RoundID, got.Guesses = b.RoundID, b.Guesses
+	require.Equal(t, b, got)
 
-	// Voters set
-	voters, err := ballots.Voters(ctx, e.club.ID, e.round.ID)
+	// The checklist ticks sam only
+	list, err := e.rounds.Checklist(ctx, e.club.ID, e.round.ID)
 	require.NoError(t, err)
-	require.True(t, voters[e.sam.ID])
-	require.False(t, voters[e.kit.ID])
+	require.Equal(t, []CheckItem{{e.kit.ID, "kit", false}, {pat.ID, "pat", false}, {e.sam.ID, "sam", true}}, list)
 }
 
 func TestBallotsCreateRefusals(t *testing.T) {
-	e, ballots, sub1, sub2 := newVotingRound(t)
+	e, ballots, _, subs := newVotingRound(t)
+	sub2, sub1 := subs[1], subs[2]
 	ctx := context.Background()
 
 	b := domain.Ballot{
@@ -91,7 +96,6 @@ func TestBallotsCreateRefusals(t *testing.T) {
 	require.ErrorIs(t, ballots.Create(ctx, e.club.ID, b, past), ErrDeadlinePassed)
 
 	// Wrong phase
-	_, err := e.rounds.db.Exec(`UPDATE rounds SET phase = 'submitting' WHERE id = ?`, e.round.ID)
-	require.NoError(t, err)
+	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, e.round.ID, t0))
 	require.ErrorIs(t, ballots.Create(ctx, e.club.ID, b, t0), ErrWrongPhase)
 }

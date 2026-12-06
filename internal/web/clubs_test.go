@@ -338,12 +338,12 @@ func TestRoundKickoffAndTheme(t *testing.T) {
 	wantStatus(t, rec, http.StatusUnprocessableEntity)
 	require.Contains(t, rec.Body.String(), "already has a round in progress")
 
-	// Both players are in the first cycle's pool, so either may be picker; find out who.
+	// Either may be picker; find out who.
 	round, err := e.rounds.ByMonth(context.Background(), c.ID, "2026-03")
 	require.NoError(t, err)
-	picker, other := admin, sam
-	if round.PickerID == sam.ID {
-		picker, other = sam, admin
+	picker, other := sam, e.player(c, "Other", false)
+	if round.PickerID == admin.ID {
+		picker = admin
 	}
 
 	rec = e.do("GET", "/c/friends/rounds/2026-03", &other, c, nil)
@@ -373,24 +373,24 @@ func TestRoundKickoffAndTheme(t *testing.T) {
 	rec = e.do("GET", "/c/friends/rounds/2026-03", &other, c, nil)
 	require.Contains(t, rec.Body.String(), "Rain")
 	require.Contains(t, rec.Body.String(), "Submissions open until")
-	// Re-roll is no longer possible once the theme is set.
-	wantStatus(t, e.do("POST", "/c/friends/admin/rounds/2026-03/reroll", &admin, c, url.Values{}), http.StatusConflict)
 }
 
-func TestAdminReroll(t *testing.T) {
+func TestAdminSetsThemeForPicker(t *testing.T) {
 	e := newEnv(t)
 	c := e.club("friends")
 	admin := e.player(c, "Admin", true)
 	sam := e.player(c, "Sam", false)
+	_, err := e.rounds.Create(context.Background(), c.ID, "2026-03", time.Now(), func([]int64) int64 { return sam.ID })
+	require.NoError(t, err)
 
-	wantStatus(t, e.do("POST", "/c/friends/admin/rounds", &admin, c, url.Values{"month": {"2026-03"}}), http.StatusSeeOther)
-	before, _ := e.rounds.ByMonth(context.Background(), c.ID, "2026-03")
-
-	wantStatus(t, e.do("POST", "/c/friends/admin/rounds/2026-03/reroll", &sam, c, url.Values{}), 403)
-	wantStatus(t, e.do("POST", "/c/friends/admin/rounds/2026-09/reroll", &admin, c, url.Values{}), 404)
-	wantStatus(t, e.do("POST", "/c/friends/admin/rounds/2026-03/reroll", &admin, c, url.Values{}), http.StatusSeeOther)
-	after, _ := e.rounds.ByMonth(context.Background(), c.ID, "2026-03")
-	require.NotEqual(t, before.PickerID, after.PickerID, "picker unchanged after re-roll")
+	body := e.do("GET", "/c/friends/rounds/2026-03", &admin, c, nil).Body.String()
+	require.Contains(t, body, "you can set it for them")
+	require.Contains(t, body, `name="theme"`)
+	wantStatus(t, e.do("POST", "/c/friends/rounds/2026-03/theme", &admin, c, url.Values{"theme": {"Rain"}}), http.StatusSeeOther)
+	r, err := e.rounds.ByMonth(context.Background(), c.ID, "2026-03")
+	require.NoError(t, err)
+	require.Equal(t, domain.PhaseSubmitting, r.Phase)
+	require.Equal(t, sam.ID, r.PickerID, "it still counts as sam's pick")
 }
 
 func TestRoundsAreClubScopedOnTheWeb(t *testing.T) {

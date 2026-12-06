@@ -1,118 +1,159 @@
 {{define "content"}}
 {{with .Data}}
 <h1>{{.Month}}</h1>
-{{if eq .Phase "theme_pending"}}
+{{if eq .Stage "theme"}}
   {{if .ViewerIsPicker}}
   <p>You're picking the theme this month.</p>
+  {{else}}
+  <p>Waiting on <strong>{{.PickerName}}</strong> to pick a theme.{{if .CanSetTheme}} As an admin, you can set it for them.{{end}}</p>
+  {{end}}
+  {{if .CanSetTheme}}
   <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/theme">
     <p><input type="text" name="theme" placeholder="Theme" maxlength="100" required></p>
     <button>Set theme</button>
   </form>
-  {{else}}
-  <p>Waiting on <strong>{{.Picker.Name}}</strong> to pick a theme.</p>
   {{end}}
 {{else}}
   <h2>{{.Theme}}</h2>
-  <p class="muted">Picked by {{.Picker.Name}}.</p>
-  {{if eq .Phase "submitting"}}
-  {{if .SubmitOpen}}<p>Submissions open until {{.SubmissionsDue}} <span class="countdown">({{.Left}})</span>.</p>{{else}}<p>Submissions closed at {{.SubmissionsDue}}.</p>{{end}}
-  {{if $.Player}}
-    <h2>Your song</h2>
-    {{if and .SubmitOpen (not .Form.Saved)}}
-    <div id="submission-form">
-      <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-post="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-target="#submission-step2" hx-swap="innerHTML">
-        <p><input type="text" name="artist" placeholder="Artist" value="{{.Form.Artist}}" maxlength="200" required></p>
-        <p><input type="text" name="title" placeholder="Title" value="{{.Form.Title}}" maxlength="200" required></p>
-        <p><textarea name="note" placeholder="Note (optional)" maxlength="500" rows="2">{{.Form.Note}}</textarea></p>
-        <button type="submit">Find song</button>
-        <span class="htmx-indicator">Searching...</span>
-      </form>
-      <div id="submission-step2">
-        {{if .Form.URL}}
-        <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission" class="mt-4">
-            <input type="hidden" name="artist" value="{{.Form.Artist}}">
-            <input type="hidden" name="title" value="{{.Form.Title}}">
-            <input type="hidden" name="note" value="{{.Form.Note}}">
-            <input type="hidden" name="link_source" value="manual">
-            <p><input type="url" name="url" placeholder="Link to listen" value="{{.Form.URL}}" maxlength="2000" required></p>
-            <button type="submit">Submit song</button>
-        </form>
-        {{end}}
-      </div>
-    </div>
-    {{else if .Form.Saved}}
-    <p>{{.Form.Artist}} — {{.Form.Title}}</p>
-    {{else}}
-    <p class="muted">You didn't submit a song.</p>
-    {{end}}
-  {{else}}
+  <p class="muted">{{if .IsFinal}}The final of season {{.Season}}.{{else}}Picked by {{.PickerName}}.{{end}}</p>
+
+  {{if eq .Stage "submit"}}
+    {{if .Open}}<p>Submissions open until {{.Due}} <span class="countdown">({{.Left}})</span>.</p>{{else}}<p>Submissions closed at {{.Due}}.</p>{{end}}
+    {{if eq .Panel "signin"}}
     <p><a href="/c/{{$.Club.Slug}}/whoami">Tell us who you are</a> to submit a song.</p>
-  {{end}}
-  {{template "status_fragment" .Status}}
-  {{else if eq .Phase "voting"}}
-  {{if .BallotView.VotingOpen}}<p>Voting open until {{.BallotView.VotingDue}} <span class="countdown">({{.Left}})</span>.</p>{{else}}<p>Voting closed at {{.BallotView.VotingDue}}.</p>{{end}}
-  
-  <h2>Songs</h2>
-  {{if not .BallotView.Submissions}}
-  <p class="muted">Nobody submitted a song this round, so there is nothing to vote on.</p>
-  {{else}}
-  <ul class="plain">
-    {{range .BallotView.Submissions}}
-    <li>
-      <strong>{{.Artist}} — {{.Title}}</strong>
-      {{if .Note}}<br><span class="muted">"{{.Note}}"</span>{{end}}
-      <br><a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
-    </li>
-    {{end}}
-  </ul>
-  {{end}}
-
-  {{if and $.Player .BallotView.Submissions}}
-    <h2>Your ballot</h2>
-    {{if and .BallotView.VotingOpen (not .BallotView.Ballot)}}
-    <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/ballot">
-      <fieldset>
-        <legend>Awards</legend>
-        <p>
-          <label>Favorite song<br>
-          <select name="favorite_submission_id" required>
-            <option value="">-- Choose a song --</option>
-            {{range .BallotView.Submissions}}{{if ne .PlayerID $.Player.ID}}<option value="{{.ID}}">{{.Artist}} — {{.Title}}</option>{{end}}{{end}}
-          </select>
-          </label>
-        </p>
-        <p><textarea name="favorite_comment" placeholder="Why is this your favorite? (optional)" maxlength="500" rows="2"></textarea></p>
-        
-        <p>
-          <label>Best fit for theme<br>
-          <select name="best_fit_submission_id" required>
-            <option value="">-- Choose a song --</option>
-            {{range .BallotView.Submissions}}{{if ne .PlayerID $.Player.ID}}<option value="{{.ID}}">{{.Artist}} — {{.Title}}</option>{{end}}{{end}}
-          </select>
-          </label>
-        </p>
-        <p><textarea name="best_fit_comment" placeholder="Why does this fit best? (optional)" maxlength="500" rows="2"></textarea></p>
-      </fieldset>
-
-      {{template "guesses_fragment" $}}
-      
-      <button>Submit ballot</button>
-    </form>
-    {{else if .BallotView.Ballot}}
-    <p>You have cast your ballot.</p>
     {{else}}
+    <h2>Your song</h2>
+      {{if eq .Panel "form"}}
+      <div id="submission-form">
+        <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-post="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-target="#submission-step2" hx-swap="innerHTML">
+          <p><input type="text" name="artist" placeholder="Artist" value="{{.Form.Artist}}" maxlength="200" required></p>
+          <p><input type="text" name="title" placeholder="Title" value="{{.Form.Title}}" maxlength="200" required></p>
+          <p><textarea name="note" placeholder="Note (optional)" maxlength="500" rows="2">{{.Form.Note}}</textarea></p>
+          <button type="submit">Find song</button>
+          <span class="htmx-indicator">Searching...</span>
+        </form>
+        <div id="submission-step2">
+          {{if .Form.URL}}
+          <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission" class="mt-4">
+              <input type="hidden" name="artist" value="{{.Form.Artist}}">
+              <input type="hidden" name="title" value="{{.Form.Title}}">
+              <input type="hidden" name="note" value="{{.Form.Note}}">
+              <input type="hidden" name="link_source" value="manual">
+              <p><input type="url" name="url" placeholder="Link to listen" value="{{.Form.URL}}" maxlength="2000" required></p>
+              <button type="submit">Submit song</button>
+          </form>
+          {{end}}
+        </div>
+      </div>
+      {{else if eq .Panel "done"}}
+      <p>{{.Form.Artist}} — {{.Form.Title}}</p>
+      {{else}}
+      <p class="muted">You didn't submit a song.</p>
+      {{end}}
+    {{end}}
+    {{template "status_fragment" .Status}}
+
+  {{else if eq .Stage "final"}}
+    {{if .Open}}<p>Voting open until {{.Due}} <span class="countdown">({{.Left}})</span>.</p>{{else}}<p>Voting closed at {{.Due}}.</p>{{end}}
+    <p>These songs were the favourites of their rounds. Which is the song of the season?</p>
+    <ul class="plain">
+      {{range .Finalists}}
+      <li>
+        <strong>{{.Artist}} — {{.Title}}</strong>
+        <span class="muted">({{.SubmitterName}}, for {{.Theme}})</span>
+        <br><a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
+      </li>
+      {{else}}
+      <li class="muted">No song won a round this season, so there is nothing to vote on.</li>
+      {{end}}
+    </ul>
+    {{if eq .Panel "signin"}}
+    <p><a href="/c/{{$.Club.Slug}}/whoami">Tell us who you are</a> to vote.</p>
+    {{else if eq .Panel "done"}}
+    <p>You have cast your vote.</p>
+    {{else if eq .Panel "form"}}
+    <h2>Your vote</h2>
+    <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/ballot">
+      <p>
+        <label>Song of the season<br>
+        <select name="submission_id" required>
+          <option value="">-- Choose a song --</option>
+          {{range .Finalists}}{{if ne .PlayerID $.Player.ID}}<option value="{{.SubmissionID}}">{{.Artist}} — {{.Title}}</option>{{end}}{{end}}
+        </select>
+        </label>
+      </p>
+      <button>Vote</button>
+    </form>
+    {{else if eq .Panel "all_own"}}
+    <p class="muted">Every finalist is yours, so you can't vote. Congratulations!</p>
+    {{else if eq .Panel "missed"}}
     <p class="muted">You didn't vote.</p>
     {{end}}
-  {{else if not $.Player}}
-    <p><a href="/c/{{$.Club.Slug}}/whoami">Tell us who you are</a> to vote.</p>
-  {{end}}
+    {{template "status_fragment" .Status}}
 
-  {{template "status_fragment" .Status}}
-  {{else if eq .Phase "review"}}
-  <p>Voting is closed. Results are coming soon.</p>
-  {{if $.Player}}{{if $.Player.IsAdmin}}
-  <p><a href="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/review">Review results &amp; pick quotes</a></p>
-  {{end}}{{end}}
+  {{else if eq .Stage "vote"}}
+    {{if .Open}}<p>Voting open until {{.Due}} <span class="countdown">({{.Left}})</span>.</p>{{else}}<p>Voting closed at {{.Due}}.</p>{{end}}
+
+    <h2>Songs</h2>
+    {{if not .Songs}}
+    <p class="muted">Nobody submitted a song this round, so there is nothing to vote on.</p>
+    {{else}}
+    <ul class="plain">
+      {{range .Songs}}
+      <li>
+        <strong>{{.Artist}} — {{.Title}}</strong>
+        {{if .Note}}<br><span class="muted">"{{.Note}}"</span>{{end}}
+        <br><a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+
+    {{if eq .Panel "signin"}}
+    <p><a href="/c/{{$.Club.Slug}}/whoami">Tell us who you are</a> to vote.</p>
+    {{else if .Panel}}
+    <h2>Your ballot</h2>
+      {{if eq .Panel "form"}}
+      <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/ballot">
+        <fieldset>
+          <legend>Awards</legend>
+          <p>
+            <label>Favorite song<br>
+            <select name="favorite_submission_id" required>
+              <option value="">-- Choose a song --</option>
+              {{range .Songs}}{{if ne .PlayerID $.Player.ID}}<option value="{{.ID}}">{{.Artist}} — {{.Title}}</option>{{end}}{{end}}
+            </select>
+            </label>
+          </p>
+          <p><textarea name="favorite_comment" placeholder="Why is this your favorite? (optional)" maxlength="500" rows="2"></textarea></p>
+          <p>
+            <label>Best fit for theme<br>
+            <select name="best_fit_submission_id" required>
+              <option value="">-- Choose a song --</option>
+              {{range .Songs}}{{if ne .PlayerID $.Player.ID}}<option value="{{.ID}}">{{.Artist}} — {{.Title}}</option>{{end}}{{end}}
+            </select>
+            </label>
+          </p>
+          <p><textarea name="best_fit_comment" placeholder="Why does this fit best? (optional)" maxlength="500" rows="2"></textarea></p>
+        </fieldset>
+
+        {{template "guesses_fragment" $}}
+
+        <button>Submit ballot</button>
+      </form>
+      {{else if eq .Panel "done"}}
+      <p>You have cast your ballot.</p>
+      {{else}}
+      <p class="muted">You didn't vote.</p>
+      {{end}}
+    {{end}}
+    {{template "status_fragment" .Status}}
+
+  {{else if eq .Stage "review"}}
+    <p>Voting is closed. Results are coming soon.</p>
+    {{if .CanReview}}
+    <p><a href="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/review">Review results &amp; pick quotes</a></p>
+    {{end}}
   {{end}}
 {{end}}
 {{end}}

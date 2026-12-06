@@ -1,34 +1,41 @@
 {{define "content"}}
 <h1>Admin</h1>
 <h2>Round</h2>
+{{with .Data.Season}}
+<p class="muted">Season {{.Number}}.{{if .ToPick}} Still to pick a theme: {{range $i, $n := .ToPick}}{{if $i}}, {{end}}{{$n}}{{end}}.{{else if .Started}} Everyone has picked a theme.{{end}}</p>
+{{end}}
 {{with .Data.Round}}
 <p><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}">{{.Month}}</a> · {{.Phase}}</p>
-{{if eq .Phase "theme_pending"}}
-<p>Waiting on <strong>{{.Picker.Name}}</strong> to pick a theme.</p>
-<form method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/reroll">
-  <button>Re-roll picker</button>
+{{if eq .Stage "theme"}}
+<p>Waiting on <strong>{{.PickerName}}</strong> to pick a theme.</p>
+<form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/theme">
+  <input type="text" name="theme" placeholder="Theme" maxlength="100" required>
+  <button>Set it for them</button>
 </form>
 {{else}}
-<p>Theme: <strong>{{.Theme}}</strong> (picked by {{.Picker.Name}})</p>
+{{if .IsFinal}}<p><strong>{{.Theme}}</strong>: the final of season {{.Season}}</p>{{else}}<p>Theme: <strong>{{.Theme}}</strong> (picked by {{.PickerName}})</p>{{end}}
 
-{{if or (eq .Phase "submitting") (eq .Phase "voting")}}
+{{if .AdminNext}}
 <form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/advance">
-  <button>{{if eq .Phase "submitting"}}Advance to voting{{else}}Advance to review{{end}}</button>
+  <button>{{.AdminNext}}</button>
 </form>
-{{else if eq .Phase "review"}}
+{{else if eq .Stage "review"}}
 <p><a href="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/review">Review &amp; Publish</a></p>
 {{end}}
 
-{{if $.Data.Submissions}}
+{{if .IsFinal}}
+{{else if $.Data.Submissions}}
 <table class="compact">
   <tr><th>Player</th><th></th></tr>
   {{range $.Data.Submissions}}
   <tr>
-    <td>{{.PlayerName}}</td>
+    <td>{{.Submitter}}</td>
     <td>
+      {{if ne $.Data.Round.Phase "review"}}
       <form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{$.Data.Round.Month}}/submissions/{{.ID}}/delete" onsubmit="return confirm('Delete this submission?');">
         <button>Delete</button>
       </form>
+      {{end}}
     </td>
   </tr>
   {{end}}
@@ -41,9 +48,10 @@
 {{else}}
 <form method="post" action="/c/{{.Club.Slug}}/admin/rounds">
   <label>Month <input type="text" name="month" value="{{.Data.DefaultMonth}}" pattern="\d{4}-\d{2}" placeholder="YYYY-MM" required></label>
-  <button>Start round</button>
+  <button>{{if and .Data.Season.Started (not .Data.Season.ToPick)}}Start the final{{else}}Start round{{end}}</button>
 </form>
-<p class="muted">A picker is chosen at random from the players who haven't picked this cycle.</p>
+{{if and .Data.Season.Started (not .Data.Season.ToPick)}}<p class="muted">This is the season's final: everyone votes for the best of the rounds' favourite songs.</p>
+{{else}}<p class="muted">A picker is chosen at random from the players who haven't picked this season.</p>{{end}}
 {{end}}
 
 <h2>Players</h2>

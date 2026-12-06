@@ -31,7 +31,7 @@ func TestOpenAppliesMigrationsAndPragmas(t *testing.T) {
 	require.Equal(t, 1, fk)
 
 	var n int
-	require.NoError(t, d.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('clubs','players','rounds','submissions','ballots','guesses','score_events')`).Scan(&n))
+	require.NoError(t, d.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('clubs','players','rounds','submissions','ballots','guesses','featured_quotes')`).Scan(&n))
 	require.Equal(t, 7, n, "core tables")
 }
 
@@ -43,5 +43,5 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	require.NoError(t, Migrate(d), "second Migrate")
 	var n int
 	require.NoError(t, d.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n))
-	require.Equal(t, 1, n, "schema_migrations rows")
+	require.Equal(t, 3, n, "schema_migrations rows")
 }

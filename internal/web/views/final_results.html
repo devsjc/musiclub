@@ -1,0 +1,31 @@
+{{define "content"}}
+<nav class="breadcrumbs">
+  <a href="/c/{{.Club.Slug}}">← Current round</a>
+</nav>
+
+<h1>Season {{.Data.Round.Season}}: {{.Data.Round.Theme}}</h1>
+
+<h2>Song of the season</h2>
+<ul>
+  {{range .Data.Finalists}}{{if .Winner}}
+  <li><strong>{{.Artist}} — {{.Title}}</strong> (submitted by {{.SubmitterName}}) — {{.Votes}} votes</li>
+  {{end}}{{end}}
+</ul>
+
+<h2>All finalists</h2>
+<table>
+  <tr><th>Song</th><th>Submitted by</th><th>Won</th><th>Votes</th></tr>
+  {{range .Data.Finalists}}
+  <tr>
+    <td><a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{.Artist}} — {{.Title}}</a></td>
+    <td>{{.SubmitterName}}</td>
+    <td><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}/results">{{.Theme}}</a></td>
+    <td>{{.Votes}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="4" class="muted">No song won a round this season.</td></tr>
+  {{end}}
+</table>
+
+<p><a href="/c/{{.Club.Slug}}/stats?season={{.Data.Round.Season}}">Season {{.Data.Round.Season}} stats &rarr;</a></p>
+{{end}}

@@ -25,7 +25,7 @@ func newSubs(t *testing.T) *subsEnv {
 	e := newRounds(t)
 	ctx := context.Background()
 	sam, kit := e.player(t, e.club, "sam"), e.player(t, e.club, "kit")
-	r, err := e.rounds.Create(ctx, e.club.ID, "2026-03", first)
+	r, err := e.rounds.Create(ctx, e.club.ID, "2026-03", t0, first)
 	require.NoError(t, err)
 	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, r.PickerID, "Rain", t0))
 	r, err = e.rounds.Get(ctx, e.club.ID, r.ID)
@@ -93,7 +93,7 @@ func TestSubmissionsDelete(t *testing.T) {
 func TestSubmissionsCreateRefusals(t *testing.T) {
 	e := newSubs(t)
 	ctx := context.Background()
-	due := *e.round.SubmissionsDueAt
+	due := *e.round.DueAt
 
 	_, err := e.subs.Create(ctx, e.club.ID, e.round.ID, e.sam.ID, song("a"), due.Add(-time.Second))
 	require.NoError(t, err, "just before the deadline")
@@ -117,11 +117,12 @@ func TestSubmissionsCreateRefusals(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotFound, "retired player")
 
 	// Only while submitting.
-	for _, phase := range []string{"theme_pending", "voting", "review", "closed"} {
-		_, err := e.rounds.db.Exec(`UPDATE rounds SET phase = ? WHERE id = ?`, phase, e.round.ID)
-		require.NoError(t, err)
+	advance := func() error { return e.rounds.ForceAdvance(ctx, e.club.ID, e.round.ID, t0) }
+	publish := func() error { return e.rounds.Publish(ctx, e.club.ID, e.round.ID, t0) }
+	for _, next := range []func() error{advance, advance, publish} {
+		require.NoError(t, next())
 		_, err = e.subs.Create(ctx, e.club.ID, e.round.ID, e.sam.ID, song("e"), t0)
-		require.ErrorIs(t, err, ErrWrongPhase, "phase %s", phase)
+		require.ErrorIs(t, err, ErrWrongPhase)
 	}
 	got, err := e.subs.ByPlayer(ctx, e.club.ID, e.round.ID, e.sam.ID)
 	require.NoError(t, err)
@@ -141,7 +142,8 @@ func TestSubmissionsReadsAreClubScoped(t *testing.T) {
 
 	got, err := e.subs.Submitters(ctx, e.club.ID, e.round.ID)
 	require.NoError(t, err)
-	require.Equal(t, map[int64]bool{e.sam.ID: true}, got)
+	require.Len(t, got, 1)
+	require.Equal(t, e.sam.ID, got[0].ID)
 	got, err = e.subs.Submitters(ctx, e.other.ID, e.round.ID)
 	require.NoError(t, err)
 	require.Empty(t, got, "Submitters across clubs")

@@ -4,24 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 
 	"musiclub/internal/domain"
 )
 
 var (
-	ErrRoundOpen     = errors.New("this club already has a round in progress")
-	ErrMonthTaken    = errors.New("this club already has a round for that month")
-	ErrNoPlayers     = errors.New("the club has no active players to pick a theme")
-	ErrNoOtherPicker = errors.New("there is no other active player who could pick the theme")
-	ErrWrongPhase    = errors.New("the round is not in the right phase for that")
-	ErrNotPicker     = errors.New("only the picker can set the theme")
+	ErrNoPlayers = errors.New("the club has no active players to pick a theme")
+	ErrNotPicker = errors.New("only the picker or an admin can set the theme")
 )
 
-const roundCols = `id, club_id, month, cycle, picker_id, COALESCE(theme, ''),
-	phase, submissions_due_at, voting_due_at, created_at, closed_at`
+const roundCols = `id, club_id, month, season, is_final, COALESCE(picker_id, 0), COALESCE(picker_name, ''),
+	COALESCE(theme, ''), phase, due_at, closed_at`
 
 // ChoosePicker is given the IDs of the eligible players (never empty) and
 // returns the one to use. Keeping the random choice outside the store lets the
@@ -32,56 +26,40 @@ type Rounds struct{ db *sql.DB }
 
 func NewRounds(db *sql.DB) *Rounds { return &Rounds{db: db} }
 
-// Create inserts a theme_pending round for the month, with a picker chosen
-// from the active players who haven't picked in the club's current cycle
-// (DESIGN.md §5.4). If everyone has picked, a new cycle starts. A club can
-// only have one round that isn't closed.
-func (s *Rounds) Create(ctx context.Context, clubID int64, month string, choose ChoosePicker) (domain.Round, error) {
+// finalTheme is what a season's last round is called.
+const finalTheme = "Best of the best"
+
+// Create starts the club's next round. While anyone has yet to pick a theme this
+// season it is a theme_pending round, with one of them chosen as its picker
+// (DESIGN.md §5.4). After that it is the season's final, open for voting.
+func (s *Rounds) Create(ctx context.Context, clubID int64, month string, now time.Time, choose ChoosePicker) (domain.Round, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.Round{}, err
 	}
 	defer tx.Rollback()
 
-	var open int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM rounds WHERE club_id = ? AND phase <> 'closed'`, clubID).Scan(&open); err != nil {
-		return domain.Round{}, err
-	}
-	if open > 0 {
-		return domain.Round{}, ErrRoundOpen
-	}
-
-	cycle := 1
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COALESCE(MAX(cycle), 1) FROM rounds WHERE club_id = ?`, clubID).Scan(&cycle); err != nil {
-		return domain.Round{}, err
-	}
-	ids, err := unpicked(ctx, tx, clubID, cycle, 0, 0)
+	ids, err := stillToPick(ctx, tx, clubID)
 	if err != nil {
 		return domain.Round{}, err
 	}
-	if len(ids) == 0 {
-		cycle++
-		if ids, err = unpicked(ctx, tx, clubID, cycle, 0, 0); err != nil {
-			return domain.Round{}, err
-		}
+	const season = `(SELECT id FROM seasons WHERE club_id = ?1 AND closed_at IS NULL)`
+	var id int64
+	if len(ids) > 0 {
+		err = tx.QueryRowContext(ctx,
+			`INSERT INTO rounds (club_id, month, season_id, picker_id) VALUES (?1, ?2, `+season+`, ?3) RETURNING id`,
+			clubID, month, choose(ids)).Scan(&id)
+	} else {
+		err = tx.QueryRowContext(ctx,
+			`INSERT INTO rounds (club_id, month, season_id, is_final, theme, phase, voting_due_at)
+			 SELECT id, ?2, `+season+`, 1, ?3, 'voting', datetime(?4, '+' || voting_days || ' days') FROM clubs WHERE id = ?1
+			 RETURNING id`,
+			clubID, month, finalTheme, now.UTC().Format(sqliteTime)).Scan(&id)
 	}
-	if len(ids) == 0 {
-		return domain.Round{}, ErrNoPlayers
-	}
-
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO rounds (club_id, month, cycle, picker_id) VALUES (?, ?, ?, ?)`,
-		clubID, month, cycle, choose(ids))
-	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: rounds.club_id, rounds.month") {
-			return domain.Round{}, ErrMonthTaken
-		}
-		return domain.Round{}, fmt.Errorf("insert round: %w", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
+	switch err = ruleError(err, ErrNotFound); {
+	case errors.Is(err, ErrSeasonIncomplete):
+		return domain.Round{}, ErrNoPlayers // nobody to pick, yet nobody has picked
+	case err != nil:
 		return domain.Round{}, err
 	}
 	r, err := getRound(ctx, tx, `club_id = ? AND id = ?`, clubID, id)
@@ -91,62 +69,18 @@ func (s *Rounds) Create(ctx context.Context, clubID int64, month string, choose 
 	return r, tx.Commit()
 }
 
-// Reroll replaces the picker of a theme_pending round with a different active
-// player who hasn't picked in the round's cycle. If nobody else is left in the
-// cycle, the round moves to the next cycle and anyone but the current picker
-// is eligible.
-func (s *Rounds) Reroll(ctx context.Context, clubID, roundID int64, choose ChoosePicker) (domain.Round, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.Round{}, err
-	}
-	defer tx.Rollback()
-
-	r, err := getRound(ctx, tx, `club_id = ? AND id = ?`, clubID, roundID)
-	if err != nil {
-		return domain.Round{}, err
-	}
-	if r.Phase != domain.PhaseThemePending {
-		return domain.Round{}, ErrWrongPhase
-	}
-
-	cycle := r.Cycle
-	ids, err := unpicked(ctx, tx, clubID, cycle, r.ID, r.PickerID)
-	if err != nil {
-		return domain.Round{}, err
-	}
-	if len(ids) == 0 {
-		cycle++
-		if ids, err = unpicked(ctx, tx, clubID, cycle, r.ID, r.PickerID); err != nil {
-			return domain.Round{}, err
-		}
-	}
-	if len(ids) == 0 {
-		return domain.Round{}, ErrNoOtherPicker
-	}
-
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE rounds SET picker_id = ?, cycle = ? WHERE id = ? AND club_id = ?`,
-		choose(ids), cycle, r.ID, clubID); err != nil {
-		return domain.Round{}, err
-	}
-	r, err = getRound(ctx, tx, `club_id = ? AND id = ?`, clubID, roundID)
-	if err != nil {
-		return domain.Round{}, err
-	}
-	return r, tx.Commit()
-}
-
 // SetTheme stores the theme and opens the submission window: the round moves
 // to submitting with a deadline of now plus the club's submission_days. Only
-// the round's picker may do this, and only while it is theme_pending.
-func (s *Rounds) SetTheme(ctx context.Context, clubID, roundID, pickerID int64, theme string, now time.Time) error {
+// the round's picker or an admin may do this, and only while it is theme_pending.
+func (s *Rounds) SetTheme(ctx context.Context, clubID, roundID, playerID int64, theme string, now time.Time) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE rounds
 		    SET theme = ?, phase = 'submitting',
 		        submissions_due_at = datetime(?, '+' || (SELECT submission_days FROM clubs WHERE id = rounds.club_id) || ' days')
-		  WHERE club_id = ? AND id = ? AND picker_id = ? AND phase = 'theme_pending'`,
-		theme, now.UTC().Format(sqliteTime), clubID, roundID, pickerID)
+		  WHERE club_id = ? AND id = ? AND phase = 'theme_pending'
+		    AND EXISTS (SELECT 1 FROM players p WHERE p.id = ? AND p.club_id = rounds.club_id AND p.active
+		                   AND (p.is_admin OR p.id = picker_id))`,
+		theme, now.UTC().Format(sqliteTime), clubID, roundID, playerID)
 	if err != nil {
 		return err
 	}
@@ -163,6 +97,18 @@ func (s *Rounds) SetTheme(ctx context.Context, clubID, roundID, pickerID int64, 
 		return ErrWrongPhase
 	}
 	return ErrNotPicker
+}
+
+// wrongPhaseIfUnchanged explains a conditional update that matched no row: the
+// round either isn't the club's or isn't in the phase the update is for.
+func (s *Rounds) wrongPhaseIfUnchanged(ctx context.Context, res sql.Result, clubID, roundID int64) error {
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	if _, err := s.Get(ctx, clubID, roundID); err != nil {
+		return err
+	}
+	return ErrWrongPhase
 }
 
 // Get returns the round if it belongs to the club, otherwise ErrNotFound.
@@ -185,16 +131,10 @@ type queryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// unpicked returns the IDs of the club's active players who haven't picked in
-// the cycle, ignoring the round ignoreRound (whose picker is being replaced)
-// and the player exclude. Zero means "none".
-func unpicked(ctx context.Context, q queryer, clubID int64, cycle int, ignoreRound, exclude int64) ([]int64, error) {
-	rows, err := q.QueryContext(ctx,
-		`SELECT id FROM players
-		  WHERE club_id = ? AND active = 1 AND id <> ?
-		    AND id NOT IN (SELECT picker_id FROM rounds WHERE club_id = ? AND cycle = ? AND id <> ?)
-		  ORDER BY id`,
-		clubID, exclude, clubID, cycle, ignoreRound)
+// stillToPick returns the IDs of the club's active players who haven't picked a
+// theme this season.
+func stillToPick(ctx context.Context, q queryer, clubID int64) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT player_id FROM still_to_pick WHERE club_id = ? ORDER BY player_id`, clubID)
 	if err != nil {
 		return nil, err
 	}
@@ -211,40 +151,50 @@ func unpicked(ctx context.Context, q queryer, clubID int64, cycle int, ignoreRou
 	return ids, rows.Err()
 }
 
+// SeasonProgress is the club's open season.
+type SeasonProgress struct {
+	Number  int
+	ToPick  []string // names of the players yet to pick a theme; when empty, the final is next
+	Started bool     // it has had a round
+}
+
+// Season returns the club's open season.
+func (s *Rounds) Season(ctx context.Context, clubID int64) (SeasonProgress, error) {
+	var p SeasonProgress
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT number, EXISTS (SELECT 1 FROM rounds WHERE season_id = seasons.id)
+		   FROM seasons WHERE club_id = ? AND closed_at IS NULL`, clubID).Scan(&p.Number, &p.Started); err != nil {
+		return p, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT name FROM still_to_pick WHERE club_id = ? ORDER BY name`, clubID)
+	if err != nil {
+		return p, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return p, err
+		}
+		p.ToPick = append(p.ToPick, name)
+	}
+	return p, rows.Err()
+}
+
 func getRound(ctx context.Context, q queryer, where string, args ...any) (domain.Round, error) {
-	r, err := scanRound(q.QueryRowContext(ctx, `SELECT `+roundCols+` FROM rounds WHERE `+where, args...))
+	var r domain.Round
+	var due, closed sql.NullString
+	err := q.QueryRowContext(ctx, `SELECT `+roundCols+` FROM round_details WHERE `+where, args...).Scan(
+		&r.ID, &r.ClubID, &r.Month, &r.Season, &r.IsFinal, &r.PickerID, &r.PickerName, &r.Theme, &r.Phase, &due, &closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Round{}, ErrNotFound
 	}
+	if err != nil {
+		return domain.Round{}, err
+	}
+	if r.DueAt, err = parseNullTime(due); err != nil {
+		return domain.Round{}, err
+	}
+	r.ClosedAt, err = parseNullTime(closed)
 	return r, err
-}
-
-func scanRound(row interface{ Scan(...any) error }) (domain.Round, error) {
-	var r domain.Round
-	var phase, created string
-	var subDue, voteDue, closed sql.NullString
-	if err := row.Scan(&r.ID, &r.ClubID, &r.Month, &r.Cycle, &r.PickerID, &r.Theme,
-		&phase, &subDue, &voteDue, &created, &closed); err != nil {
-		return domain.Round{}, err
-	}
-	r.Phase = domain.Phase(phase)
-
-	var err error
-	if r.CreatedAt, err = parseTime(created); err != nil {
-		return domain.Round{}, err
-	}
-	for _, f := range []struct {
-		in  sql.NullString
-		out **time.Time
-	}{{subDue, &r.SubmissionsDueAt}, {voteDue, &r.VotingDueAt}, {closed, &r.ClosedAt}} {
-		if !f.in.Valid {
-			continue
-		}
-		t, err := parseTime(f.in.String)
-		if err != nil {
-			return domain.Round{}, err
-		}
-		*f.out = &t
-	}
-	return r, nil
 }

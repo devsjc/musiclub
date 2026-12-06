@@ -74,6 +74,6 @@ func TestSetThemeValidation(t *testing.T) {
 	require.Equal(t, "Rain", got.Theme)
 	require.Equal(t, domain.PhaseSubmitting, got.Phase)
 	wantDue := time.Date(2026, 3, 15, 9, 0, 0, 0, time.UTC) // club default: 14 days
-	require.NotNil(t, got.SubmissionsDueAt)
-	require.True(t, got.SubmissionsDueAt.Equal(wantDue), "due = %v, want %v", got.SubmissionsDueAt, wantDue)
+	require.NotNil(t, got.DueAt)
+	require.True(t, got.DueAt.Equal(wantDue), "due = %v, want %v", got.DueAt, wantDue)
 }

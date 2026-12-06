@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 
@@ -14,7 +13,6 @@ import (
 
 var (
 	ErrNotFound     = errors.New("not found")
-	ErrSlugTaken    = errors.New("club slug already exists")
 	ErrInvalidSlug  = errors.New("slug must be lowercase letters, digits and hyphens, e.g. friday-friends")
 	ErrNameRequired = errors.New("club name is required")
 	slugPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -37,10 +35,7 @@ func (s *Clubs) Create(ctx context.Context, slug, name string) (domain.Club, err
 
 	res, err := s.db.ExecContext(ctx, `INSERT INTO clubs (slug, name) VALUES (?, ?)`, slug, name)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: clubs.slug") {
-			return domain.Club{}, ErrSlugTaken
-		}
-		return domain.Club{}, fmt.Errorf("insert club: %w", err)
+		return domain.Club{}, ruleError(err, nil)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {

@@ -2,172 +2,76 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"time"
-
-	"musiclub/internal/domain"
 )
 
-// AdvancePhases checks all rounds in 'submitting' or 'voting' and advances them
-// if their deadlines have passed or all active players have submitted/voted.
-func (s *Rounds) AdvancePhases(ctx context.Context, now time.Time, shuffle func(n int, swap func(i, j int))) error {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+roundCols+` FROM rounds WHERE phase IN ('submitting', 'voting')`)
+// advance moves rounds one step on: submitting to voting (which sets the voting
+// deadline; a trigger shuffles the songs) or voting to review. Its parameter ?1
+// is the time.
+const advance = `
+	UPDATE rounds
+	   SET phase = CASE phase WHEN 'submitting' THEN 'voting' ELSE 'review' END,
+	       voting_due_at = CASE phase
+	           WHEN 'submitting' THEN datetime(?1, '+' || (SELECT voting_days FROM clubs WHERE id = club_id) || ' days')
+	           ELSE voting_due_at END
+	 WHERE phase IN ('submitting', 'voting')`
+
+// AdvancePhases advances every round whose deadline has passed or whose active
+// players have all submitted or voted.
+func (s *Rounds) AdvancePhases(ctx context.Context, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, advance+`
+		AND (CASE phase WHEN 'submitting' THEN submissions_due_at ELSE voting_due_at END <= ?1
+		     OR NOT EXISTS (SELECT 1 FROM checklist c WHERE c.round_id = rounds.id AND c.active AND NOT c.done))`,
+		now.UTC().Format(sqliteTime))
+	return err
+}
+
+// ForceAdvance advances a round without waiting for its deadline or players.
+func (s *Rounds) ForceAdvance(ctx context.Context, clubID, roundID int64, now time.Time) error {
+	res, err := s.db.ExecContext(ctx, advance+` AND club_id = ?2 AND id = ?3`,
+		now.UTC().Format(sqliteTime), clubID, roundID)
 	if err != nil {
 		return err
+	}
+	return s.wrongPhaseIfUnchanged(ctx, res, clubID, roundID)
+}
+
+// Publish closes a round in review, which makes its results and scores visible.
+func (s *Rounds) Publish(ctx context.Context, clubID, roundID int64, now time.Time) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE rounds SET phase = 'closed', closed_at = ? WHERE club_id = ? AND id = ? AND phase = 'review'`,
+		now.UTC().Format(sqliteTime), clubID, roundID)
+	if err != nil {
+		return err
+	}
+	return s.wrongPhaseIfUnchanged(ctx, res, clubID, roundID)
+}
+
+// CheckItem is one player on a round's "who has submitted / voted" checklist.
+type CheckItem struct {
+	PlayerID int64
+	Name     string
+	Done     bool
+}
+
+// Checklist says who has done what the round's current phase asks for (never
+// what they chose). It is empty in phases that ask nothing of the players.
+func (s *Rounds) Checklist(ctx context.Context, clubID, roundID int64) ([]CheckItem, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT c.player_id, c.name, c.done FROM checklist c JOIN rounds r ON r.id = c.round_id
+		  WHERE r.club_id = ? AND r.id = ? ORDER BY c.name COLLATE NOCASE`, clubID, roundID)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 
-	var rounds []domain.Round
+	var out []CheckItem
 	for rows.Next() {
-		r, err := scanRound(rows)
-		if err != nil {
-			return err
+		var c CheckItem
+		if err := rows.Scan(&c.PlayerID, &c.Name, &c.Done); err != nil {
+			return nil, err
 		}
-		rounds = append(rounds, r)
+		out = append(out, c)
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	for _, r := range rounds {
-		if err := s.advanceOne(ctx, r, now, shuffle); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ForceAdvance lets an admin immediately advance a round from submitting to voting,
-// or from voting to review, without waiting for the deadline or remaining players.
-func (s *Rounds) ForceAdvance(ctx context.Context, clubID, roundID int64, now time.Time, shuffle func(n int, swap func(i, j int))) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	r, err := getRound(ctx, tx, `club_id = ? AND id = ?`, clubID, roundID)
-	if err != nil {
-		return err
-	}
-
-	switch r.Phase {
-	case domain.PhaseSubmitting:
-		if err := transitionToVoting(ctx, tx, r.ID, now, shuffle); err != nil {
-			return err
-		}
-		return tx.Commit()
-	case domain.PhaseVoting:
-		if err := transitionToReview(ctx, tx, r.ID); err != nil {
-			return err
-		}
-		return tx.Commit()
-	default:
-		return ErrWrongPhase
-	}
-}
-
-func (s *Rounds) advanceOne(ctx context.Context, r domain.Round, now time.Time, shuffle func(n int, swap func(i, j int))) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	// Re-check phase in case of race
-	var phase string
-	if err := tx.QueryRowContext(ctx, `SELECT phase FROM rounds WHERE id = ?`, r.ID).Scan(&phase); err != nil {
-		return err
-	}
-	if phase != string(r.Phase) {
-		return nil // changed by another Tick or request
-	}
-
-	if r.Phase == domain.PhaseSubmitting {
-		if r.SubmissionsDueAt == nil {
-			return nil
-		}
-		var missing int
-		err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM players WHERE club_id = ? AND active = 1 AND id NOT IN (SELECT player_id FROM submissions WHERE round_id = ?)`,
-			r.ClubID, r.ID).Scan(&missing)
-		if err != nil {
-			return err
-		}
-
-		if missing > 0 && r.SubmissionsDueAt.After(now) {
-			return nil
-		}
-
-		if err := transitionToVoting(ctx, tx, r.ID, now, shuffle); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-
-	if r.Phase == domain.PhaseVoting {
-		if r.VotingDueAt == nil {
-			return nil
-		}
-		var missing int
-		err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM players WHERE club_id = ? AND active = 1 AND id NOT IN (SELECT voter_id FROM ballots WHERE round_id = ?)`,
-			r.ClubID, r.ID).Scan(&missing)
-		if err != nil {
-			return err
-		}
-
-		if missing > 0 && r.VotingDueAt.After(now) {
-			return nil
-		}
-
-		if err := transitionToReview(ctx, tx, r.ID); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-
-	return nil
-}
-
-func transitionToVoting(ctx context.Context, tx *sql.Tx, roundID int64, now time.Time, shuffle func(n int, swap func(i, j int))) error {
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE rounds SET phase = 'voting',
-		    voting_due_at = datetime(?, '+' || (SELECT voting_days FROM clubs WHERE id = rounds.club_id) || ' days')
-		 WHERE id = ?`, now.UTC().Format(sqliteTime), roundID); err != nil {
-		return err
-	}
-
-	// Assign random positions to submissions
-	subRows, err := tx.QueryContext(ctx, `SELECT id FROM submissions WHERE round_id = ?`, roundID)
-	if err != nil {
-		return err
-	}
-	defer subRows.Close()
-	var subIDs []int64
-	for subRows.Next() {
-		var id int64
-		if err := subRows.Scan(&id); err != nil {
-			return err
-		}
-		subIDs = append(subIDs, id)
-	}
-	if err := subRows.Err(); err != nil {
-		return err
-	}
-
-	shuffle(len(subIDs), func(i, j int) { subIDs[i], subIDs[j] = subIDs[j], subIDs[i] })
-
-	for i, id := range subIDs {
-		if _, err := tx.ExecContext(ctx, `UPDATE submissions SET position = ? WHERE id = ?`, i+1, id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func transitionToReview(ctx context.Context, tx *sql.Tx, roundID int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE rounds SET phase = 'review' WHERE id = ?`, roundID)
-	return err
+	return out, rows.Err()
 }

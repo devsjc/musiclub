@@ -3,6 +3,17 @@
 <h1>Review {{.Round.Month}}</h1>
 <p class="muted">Phase: {{.Round.Phase}}</p>
 
+{{if .Round.IsFinal}}
+<h2>Votes</h2>
+<table class="compact">
+  <tr><th>Song</th><th>Votes</th></tr>
+  {{range .Finalists}}
+  <tr><td><strong>{{.Artist}} — {{.Title}}</strong>{{if .Winner}} <span class="tag">winner</span>{{end}}</td><td>{{.Votes}}</td></tr>
+  {{else}}
+  <tr><td colspan="2" class="muted">No song won a round this season.</td></tr>
+  {{end}}
+</table>
+{{else}}
 <h2>Category Winners & Votes</h2>
 <table class="compact">
   <tr>
@@ -12,17 +23,15 @@
     <th>Overall Votes</th>
   </tr>
   {{range .Submissions}}
-  {{$favCount := index $.Data.Tallies.FavoriteVotes .ID}}
-  {{$bestCount := index $.Data.Tallies.BestFitVotes .ID}}
-  {{$overallCount := index $.Data.Tallies.OverallVotes .ID}}
+  {{$t := index $.Data.Tallies .ID}}
   <tr>
     <td>
       <strong>{{.Artist}} — {{.Title}}</strong>
-      {{if index $.Data.WinningSubs .ID}} <span class="tag">winner</span>{{end}}
+      {{if $t.Winner}} <span class="tag">winner</span>{{end}}
     </td>
-    <td>{{$favCount}}</td>
-    <td>{{$bestCount}}</td>
-    <td>{{$overallCount}}</td>
+    <td>{{$t.Favorite}}</td>
+    <td>{{$t.BestFit}}</td>
+    <td>{{$t.Overall}}</td>
   </tr>
   {{else}}
   <tr><td colspan="4" class="muted">No songs were submitted this round.</td></tr>
@@ -89,17 +98,16 @@
   {{end}}
 </table>
 
+{{end}}
+
 <h2>Publish</h2>
 {{if eq .Round.Phase "review"}}
 <form method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{.Round.Month}}/publish">
-  <p><label><input type="checkbox" name="confirm_uncurated" value="1"> Publish anyway (even if quotes aren't chosen)</label></p>
+  {{if .Round.IsFinal}}<p>Publishing ends season {{.Round.Season}} and starts the next, with scores from zero.</p>{{else}}<p><label><input type="checkbox" name="confirm_uncurated" value="1"> Publish anyway (even if quotes aren't chosen)</label></p>{{end}}
   <button>Publish Round</button>
 </form>
 {{else if eq .Round.Phase "closed"}}
-<p class="muted">This round is closed.</p>
-<form method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{.Round.Month}}/recompute">
-  <button>Recompute Scores</button>
-</form>
+<p class="muted">This round is closed.{{if not .Round.IsFinal}} Changing a song key updates its scores straight away.{{end}}</p>
 {{end}}
 
 {{end}}

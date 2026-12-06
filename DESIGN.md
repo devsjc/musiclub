@@ -8,7 +8,7 @@ A small web app for groups of friends running a monthly music club. Each month o
 - Single Docker container, single binary, single SQLite file.
 - Server-rendered HTML with HTMX for interactivity. No JS build step, no SPA.
 - Small codebase a single person can hold in their head.
-- Scoring rules isolated in one pure, well-tested package so they can change without touching anything else.
+- The rules live in the database: constraints and triggers refuse anything invalid, and scoring is one well-tested view, so neither depends on application code remembering to check.
 - Every piece of data and every URL is scoped to a club, so adding a second group later needs no migration or refactor.
 - Song link matching (YouTube Music) is a convenience, never a dependency: if every external service is down or unconfigured, players can still submit by pasting a URL.
 
@@ -55,6 +55,12 @@ Every submission must carry a listening link. The server suggests matches for th
 
 Guesses do **not** earn points; they feed statistics only.
 
+**Seasons**
+- A **season** is one round per player, each picking a theme once, plus a final round: the **best of the best**.
+- Every active player must pick before the final, including anyone who joins mid-season. Retired players don't hold it up.
+- The final is between the favourite-vote winners of the season's rounds (ties included). Each player casts one vote, not for their own song. There is no theme, submitting or guessing, and it earns no points. Tied winners are joint songs of the season.
+- Publishing the final ends the season. The next starts at once, with scores from zero; past seasons stay viewable.
+
 **Tracked each month and cumulatively**
 - Winner(s) of **Best Song** (most favourite votes), **Best Theme Fit** (most best-fit votes) and **Overall** (most votes combined across both categories).
 - Correct-guess percentage, plus who is easiest and hardest to guess.
@@ -74,22 +80,26 @@ A **Round** belongs to one club and moves through a linear state machine:
 
 | Phase | Who acts | What happens |
 |---|---|---|
-| `theme_pending` | Admin, then picker | Admin starts the round; a picker is chosen at random (§5.4). The picker sets the theme. |
+| `theme_pending` | Admin, then picker | Admin starts the round; a picker is chosen at random (§5.4). The picker sets the theme, or an admin does it for them. |
 | `submitting` | Everyone | ~2 weeks. One song per player. Submitting is two steps: enter artist + title, then confirm a suggested link match or paste a URL (§5.5). Players can see who has submitted, not what. |
 | `voting` | Everyone | Remaining ~2 weeks. Anonymous, shuffled list. Each player fills in one ballot. |
 | `review` | Admin only | Voting is over. Admin sees tallies, fixes any wrongly detected duplicates, and picks favourite quotes for the winning songs. Players see "results coming soon". |
-| `closed` | Nobody | Admin presses **Publish**. Scores are written once; results and stats are visible to everyone. |
+| `closed` | Nobody | Admin presses **Publish**. Results, scores and stats become visible to everyone. |
 
 A club has at most one round that isn't `closed` at a time; starting another is refused until it is published.
 
 Transitions:
 - Admin starts round → `theme_pending` (round row created, picker chosen).
-- Picker submits theme → `submitting` (deadline = now + `submission_days`).
+- Picker or admin submits theme → `submitting` (deadline = now + `submission_days`).
 - Submission deadline passes **or** all active players have submitted → `voting` (deadline = now + `voting_days`).
 - Voting deadline passes **or** all active players have voted → `review`.
 - Admin publishes → `closed`.
 
-The scheduler **never creates rounds and never publishes**; it only advances `submitting → voting → review`. `Tick` is idempotent and also runs lazily on page loads, so correctness never depends on the ticker alone.
+A season's final skips the first two: it starts at `voting`. Publishing it closes the season and opens the next.
+
+The database enforces this: a trigger refuses any other change of phase, and `CHECK` constraints tie each phase to the data it needs (§6).
+
+The scheduler **never creates rounds and never publishes**; it only advances `submitting → voting → review`. Advancing is idempotent and also runs lazily on page loads, so correctness never depends on the ticker alone.
 
 ## 5. Architecture
 
@@ -106,8 +116,8 @@ The scheduler **never creates rounds and never publishes**; it only advances `su
 │        ┌─────────────┼──────────────┐                                │
 │        ▼             ▼              ▼                                │
 │   ┌─────────┐  ┌───────────┐  ┌───────────┐                         │
-│   │  store  │  │  rounds   │  │  scoring  │  (pure functions)       │
-│   │ (SQL)   │  │ (lifecycle│  │  + stats  │                         │
+│   │  store  │  │  rounds   │  │   stats   │  (reads the views)      │
+│   │ (SQL)   │  │ (lifecycle│  │           │                         │
 │   └────┬────┘  │  service) │  └───────────┘                         │
 │        │       └─────┬─────┘                                         │
 │        ▼             ▲                                               │
@@ -116,7 +126,7 @@ The scheduler **never creates rounds and never publishes**; it only advances `su
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Layering rule: dependencies point downward only. `scoring` depends on nothing but plain structs; `store` knows SQL; `handlers` know HTTP; nothing imports `handlers`.
+Layering rule: dependencies point downward only. `store` and `stats` know SQL; `handlers` know HTTP; nothing imports `handlers`.
 
 **Club scoping rule:** a middleware resolves `{club}` (slug) to a `Club` once per request and puts it on the context. Every `store` function that touches club data takes a `clubID` (or a `roundID` already verified to belong to that club). There is no query that reads across clubs except the club list.
 
@@ -132,11 +142,13 @@ musiclub/
 │   ├── db/
 │   │   ├── db.go              # open SQLite, pragmas, run migrations
 │   │   └── migrations/
-│   │       ├── 0001_init.sql
-│   │       └── ...
+│   │       ├── 0001_tables.sql    # tables and constraints
+│   │       ├── 0002_views.sql     # scoring and statistics
+│   │       └── 0003_triggers.sql  # state machine and phase-dependent rules
 │   ├── domain/                # plain structs + enums (Club, Round, Submission, Ballot...)
 │   ├── store/                 # all SQL lives here; one file per aggregate
 │   │   ├── clubs.go
+│   │   ├── errors.go          # maps the database's refusals to Go errors
 │   │   ├── players.go
 │   │   ├── rounds.go
 │   │   ├── submissions.go
@@ -147,13 +159,12 @@ musiclub/
 │   ├── songkey/               # PURE: normalise artist/title/URL into a duplicate-detection key
 │   ├── linkresolver/          # Provider interface, YouTube Music client, cache, URL validation
 │   ├── rounds/                # lifecycle service: kickoff, picker, advance phases, publish
-│   ├── scoring/               # PURE: Results in -> Events out. Heavily unit tested.
 │   ├── stats/                 # read-side queries for monthly + cumulative views
 │   ├── web/
 │   │   ├── server.go          # mux, middleware (logging, recover, club, current-player, admin)
 │   │   ├── handlers_*.go      # one file per area
 │   │   └── views/             # *.templ (or *.html) components
-│   └── scheduler/             # ticker that calls rounds.Tick(now) for every club
+│   └── scheduler/             # ticker that advances every club's rounds
 ├── static/
 │   ├── htmx.min.js
 │   └── style.css
@@ -173,18 +184,16 @@ Set on open: `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, `synchr
 Trendsetter points depend on knowing two submissions are "the same song", so this is worth making deliberate.
 
 - `song_key` is computed on every submit from **artist + title**, normalised: lowercase, Unicode-folded, punctuation stripped, and noise removed (`feat. ...`, `(Remastered 2011)`, `- Single Version`, etc.). Artist+title is used rather than the URL because the same song on Spotify and YouTube has different URLs.
-- The key is stored on the submission and is **admin-editable during `review`**, so a missed duplicate (typo, different spelling) can be merged, or a false positive split, before points are written.
+- The key is stored on the submission and is **admin-editable during `review`**, so a missed duplicate (typo, different spelling) can be merged, or a false positive split, before results are published.
 - **Canonical metadata beats typing.** When the player confirms a matched candidate, the stored `artist`/`title` (and therefore the `song_key`) come from the service's metadata rather than the player's typing, so two players who pick the same track end up with the same key even if they typed it differently. The matched `external_id` (§5.5) is kept too, and the review page flags submissions that share an `external_id` but have different keys.
 - **Order:** the "first" submitter is determined by `submissions.submitted_at`. Ties on timestamp fall back to lowest `id`.
 - **No duplicate warning at submit time.** Telling a player "someone has already picked this" would leak information about the other submissions before voting. Duplicates are only surfaced to the admin during review.
 
 ### 5.4 Theme-Picker Selection
 
-"Randomly selected" should still be fair, so each club rotates through a **cycle**: pick uniformly at random among active players who haven't picked in the current cycle. When everyone has picked, a new cycle starts.
+"Randomly selected" should still be fair, so everyone picks once per season: starting a round picks uniformly at random (in Go) from the `still_to_pick` view, the active players who haven't picked this season. When it is empty, starting a round starts the season's final instead.
 
-- `rounds.picker_id` and `rounds.cycle` record who picked and in which cycle.
-- Selection query (per club): active players whose id is not in `SELECT picker_id FROM rounds WHERE club_id = :club AND cycle = :current`; choose with `math/rand` in Go.
-- Runs when the admin kicks off a round. The admin can **re-roll** the picker while the round is still `theme_pending` (e.g. someone is on holiday).
+The picker never changes. If they're unavailable, an admin sets the theme for them, and it still counts as their pick.
 
 ### 5.5 Link Matching (`internal/linkresolver`)
 
@@ -253,184 +262,60 @@ With no headers configured, the flow below collapses to the manual URL box.
 
 ## 6. Database Schema
 
-```sql
--- 0001_init.sql
+The schema is the authority on the rules. It is in `internal/db/migrations`, and is not repeated here:
 
-CREATE TABLE clubs (
-    id               INTEGER PRIMARY KEY,
-    slug             TEXT    NOT NULL UNIQUE,         -- used in URLs: /c/{slug}/...
-    name             TEXT    NOT NULL,
-    submission_days  INTEGER NOT NULL DEFAULT 14,     -- per-club window lengths
-    voting_days      INTEGER NOT NULL DEFAULT 14,
-    created_at       TEXT    NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE players (
-    id          INTEGER PRIMARY KEY,
-    club_id     INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
-    name        TEXT    NOT NULL,
-    active      INTEGER NOT NULL DEFAULT 1,           -- 0 = retired from future rounds
-    is_admin    INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
-    UNIQUE (club_id, name)
-);
-
-CREATE TABLE rounds (
-    id                    INTEGER PRIMARY KEY,
-    club_id               INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
-    month                 TEXT    NOT NULL,           -- 'YYYY-MM'
-    cycle                 INTEGER NOT NULL,           -- picker rotation cycle (per club)
-    picker_id             INTEGER NOT NULL REFERENCES players(id),
-    theme                 TEXT,                       -- NULL until picker sets it
-    phase                 TEXT    NOT NULL DEFAULT 'theme_pending'
-                          CHECK (phase IN ('theme_pending','submitting','voting','review','closed')),
-    submissions_due_at    TEXT,                       -- set when theme is chosen
-    voting_due_at         TEXT,                       -- set when voting opens
-    created_at            TEXT    NOT NULL DEFAULT (datetime('now')),
-    closed_at             TEXT,
-    UNIQUE (club_id, month)
-);
-
-CREATE TABLE submissions (
-    id            INTEGER PRIMARY KEY,
-    round_id      INTEGER NOT NULL REFERENCES rounds(id)  ON DELETE CASCADE,
-    player_id     INTEGER NOT NULL REFERENCES players(id),
-    title         TEXT    NOT NULL,
-    artist        TEXT    NOT NULL,
-    url           TEXT    NOT NULL,                   -- primary listening link; always present (§5.5)
-    url_service   TEXT    NOT NULL DEFAULT 'other'
-                  CHECK (url_service IN ('youtube_music','spotify','qobuz','other')),
-    link_source   TEXT    NOT NULL DEFAULT 'manual'
-                  CHECK (link_source IN ('matched','manual')),   -- confirmed suggestion vs pasted URL
-    external_id   TEXT,                               -- the service's track/video ID when matched
-    note          TEXT,                               -- optional blurb by submitter
-    song_key      TEXT    NOT NULL,                   -- normalised duplicate key (§5.3), admin-editable in review
-    submitted_at  TEXT    NOT NULL DEFAULT (datetime('now')),
-    position      INTEGER,                            -- shuffled display order, set when voting opens
-    UNIQUE (round_id, player_id)                      -- rule 1: one song per player per round
-);
-
--- One ballot per voter per round.
-CREATE TABLE ballots (
-    id                        INTEGER PRIMARY KEY,
-    round_id                  INTEGER NOT NULL REFERENCES rounds(id)  ON DELETE CASCADE,
-    voter_id                  INTEGER NOT NULL REFERENCES players(id),
-    favorite_submission_id    INTEGER NOT NULL REFERENCES submissions(id),
-    favorite_comment          TEXT,
-    best_fit_submission_id    INTEGER NOT NULL REFERENCES submissions(id),
-    best_fit_comment          TEXT,
-    submitted_at              TEXT    NOT NULL DEFAULT (datetime('now')),
-    UNIQUE (round_id, voter_id),
-    CHECK (favorite_submission_id <> best_fit_submission_id)   -- rule 4
-);
-
--- Who the voter thinks submitted each song. Full assignment = one row per song
--- (excluding the voter's own), each guessed player used at most once.
-CREATE TABLE guesses (
-    ballot_id           INTEGER NOT NULL REFERENCES ballots(id)     ON DELETE CASCADE,
-    submission_id       INTEGER NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
-    guessed_player_id   INTEGER NOT NULL REFERENCES players(id),
-    PRIMARY KEY (ballot_id, submission_id),
-    UNIQUE (ballot_id, guessed_player_id)                       -- rule 5: no player guessed twice
-);
-
--- Cache of provider search responses (saves quota and latency). Safe to delete at any time.
-CREATE TABLE link_cache (
-    provider    TEXT NOT NULL,
-    query_key   TEXT NOT NULL,                  -- normalised "artist|title"
-    response    TEXT NOT NULL,                  -- JSON array of matches
-    fetched_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (provider, query_key)
-);
-
--- Materialised scoring output, written when a round is published.
--- Recomputable from raw data (admin "recompute" action).
-CREATE TABLE score_events (
-    id              INTEGER PRIMARY KEY,
-    round_id        INTEGER NOT NULL REFERENCES rounds(id)  ON DELETE CASCADE,
-    player_id       INTEGER NOT NULL REFERENCES players(id),   -- who receives the points
-    kind            TEXT    NOT NULL
-                    CHECK (kind IN ('favorite_vote','best_fit_vote',
-                                    'favorite_winner','best_fit_winner','trendsetter')),
-    points          INTEGER NOT NULL,
-    submission_id   INTEGER REFERENCES submissions(id),        -- the song involved
-    ballot_id       INTEGER REFERENCES ballots(id)             -- the vote involved (vote events)
-);
-
--- Admin-curated quotes shown on the results screen for the winning songs.
-CREATE TABLE featured_quotes (
-    id             INTEGER PRIMARY KEY,
-    round_id       INTEGER NOT NULL REFERENCES rounds(id)      ON DELETE CASCADE,
-    category       TEXT    NOT NULL CHECK (category IN ('favorite','best_fit')),
-    submission_id  INTEGER NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
-    ballot_id      INTEGER REFERENCES ballots(id) ON DELETE SET NULL,  -- where it came from
-    quote          TEXT    NOT NULL,                           -- snapshot; admin may trim it
-    position       INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE INDEX idx_players_club      ON players(club_id);
-CREATE INDEX idx_rounds_club       ON rounds(club_id);
-CREATE INDEX idx_submissions_round ON submissions(round_id);
-CREATE INDEX idx_submissions_key   ON submissions(round_id, song_key);
-CREATE INDEX idx_submissions_extid ON submissions(round_id, external_id);
-CREATE INDEX idx_ballots_round     ON ballots(round_id);
-CREATE INDEX idx_score_round       ON score_events(round_id);
-CREATE INDEX idx_score_player      ON score_events(player_id);
-CREATE INDEX idx_quotes_round      ON featured_quotes(round_id);
-```
-
-**Why `club_id` only on `players` and `rounds`:** everything else hangs off a round, so it is club-scoped transitively. This avoids redundant columns that could disagree. The service layer verifies that every player referenced in a round belongs to that round's club.
-
-### 6.1 Integrity Rules Enforced in the Service Layer
-
-SQL constraints cover rules 1, 4 and the "no player guessed twice" half of rule 5. The rest is enforced in `rounds` before any write:
-
-- Writes to submissions only in `submitting`; ballots only in `voting`; quotes and song-key edits only in `review`.
-- A voter cannot vote for their own song in either category *(assumption, see §13)*.
-- **Full-assignment check:** let `S` = the set of submitters in the round. The ballot must contain exactly one guess for every submission except the voter's own, and the guessed players must be exactly `S` minus the voter (a bijection). A voter who did not submit a song guesses all `|S|` songs against all `|S|` submitters.
-- Ballots are final once cast.
-- Quotes can only be attached to a winning submission, and only in the category it won.
-- **Link validation** (scheme, host allowlist for matched links, length cap, tracking-param stripping) runs before any submission is saved; a submission cannot exist without a valid primary `url` (§5.5).
-
-## 7. Scoring Module (`internal/scoring`)
-
-Pure, so rules can be changed and tested without a database.
-
-```go
-package scoring
-
-type Results struct {
-    Submissions []Submission // ID, SubmitterID, SongKey, SubmittedAt
-    Ballots     []Ballot     // ID, VoterID, FavoriteID, BestFitID
-}
-
-type Event struct {
-    PlayerID     PlayerID
-    Kind         Kind  // favorite_vote, best_fit_vote, favorite_winner, best_fit_winner, trendsetter
-    Points       int
-    SubmissionID *SubmissionID
-    BallotID     *BallotID
-}
-
-type Rules struct {
-    VotePoints         int // 1
-    CategoryWinBonus   int // 1 (per category won)
-    TrendsetterPerDup  int // 1
-}
-
-// Score is the single entry point.
-func Score(r Results, rules Rules) []Event
-```
-
-Each rule is a small function `func(Results, Rules) []Event`; `Score` concatenates them.
-
-| Rule func | Logic |
+| File | Holds |
 |---|---|
-| `votePoints` | For each ballot, one `favorite_vote` event and one `best_fit_vote` event to the voted songs' submitters, each linked to the `BallotID`. |
-| `categoryWinners` | Per category, find the max vote count; every submission at the max gets a `*_winner` event. Nothing is awarded if the max is 0. Ties share the bonus. |
-| `trendsetter` | Group submissions by `SongKey`. In each group with more than one entry, the earliest (`SubmittedAt`, then ID) receives one `trendsetter` event per *other* entry, linked to that other submission. |
+| `0001_tables.sql` | Tables, with every rule a constraint can express |
+| `0002_views.sql` | Scoring and statistics, all derived (§7) |
+| `0003_triggers.sql` | The round state machine, and rules that depend on the phase or on other rows |
 
-The same winner-finding helper is reused by `stats` for the Best Song / Best Theme / Overall winners, so the scoring and the displayed winners can never disagree.
+**Why `club_id` and `round_id` are repeated:** submissions and ballots carry their `club_id`, and guesses their `round_id`, as part of composite foreign keys. That way a song, vote or guess can only refer to players and songs from its own club and round, and the copies can't disagree.
+
+### 6.1 Where Each Rule Is Enforced
+
+| Rule | Enforced by |
+|---|---|
+| Phases go forward one step at a time | Trigger |
+| Each phase has the theme and dates it needs | `CHECK` |
+| One open round per club; one per month; nobody picks twice in a season; one final and one open season | Unique indexes |
+| The final waits for every active player to pick; closing it ends the season and opens the next | Triggers |
+| A round's picker, season and kind never change | Trigger |
+| Final votes: while voting, from active players, for a finalist that isn't their own, once | Trigger, `UNIQUE` |
+| One song and one ballot per player per round | `UNIQUE` |
+| Songs only in `submitting`, ballots only in `voting`, before the deadline, from active players | Triggers |
+| Favourite and best fit are different songs | `CHECK` |
+| Votes are for songs in this round | Foreign keys |
+| No voting for your own song *(assumption, see §13)* | Trigger |
+| Guesses name this round's submitters, each at most once | Foreign keys, `UNIQUE` |
+| No guessing your own song or yourself | Trigger |
+| Songs on a ballot can't be deleted | Foreign keys |
+| No song can be deleted after voting | Trigger |
+| Quotes only in `review`, only for a song in a category it won | Trigger |
+| Song keys change only in `review` or `closed` | Trigger |
+| A club keeps an active admin | Trigger |
+| **Full assignment:** a guess for every song but the voter's own | Trigger on the `cast_ballots` view, which takes a whole ballot at once |
+| Link validation (§5.5), song keys (§5.3) | `linkresolver`, `songkey` |
+
+Triggers refuse a write by raising a short code such as `wrong_phase`. `store.ruleError` turns those codes, and constraint failures, into Go errors that handlers can show.
+
+## 7. Scoring
+
+Scores are never stored: the `score_events` view derives them from ballots and submissions, with one row per thing that earned points. It covers only `closed` rounds, so nothing can leak early. Changing a rule, or a song key, changes past results too.
+
+| View | Holds |
+|---|---|
+| `votes` | Each ballot as two rows, one per category |
+| `winners` | The most-voted song(s) per round in `favorite`, `best_fit` and `overall`, and in `season` for a final. Ties share; no votes, no winner |
+| `finalists`, `still_to_pick` | The songs in a season's final; who has yet to pick a theme |
+| `score_events` | **The scoring rules:** `*_vote`, `*_winner` (`overall_winner` and `season_winner` are worth 0) and `trendsetter` |
+| `guess_results` | Every guess and whether it was right |
+| `player_totals` | Each player's points and honours per season |
+| `checklist` | Who has submitted or voted in the current phase |
+| `round_details` | Rounds as pages show them: season number, picker's name, current deadline |
+| `cast_ballots` | Ballots with their guesses as JSON; inserting into it casts a whole ballot |
+
+`votes` and `winners` include rounds that aren't closed, for the admin's review page. Player-facing code must not read them before a round closes.
 
 ## 8. Routes and HTMX Interaction
 
@@ -447,25 +332,23 @@ Everything club-specific lives under `/c/{club}`. Full-page routes render comple
 | POST | `/c/{club}/whoami` | Set the player cookie |
 | GET | `/c/{club}/rounds` | All rounds with themes and winners |
 | GET | `/c/{club}/rounds/{month}` | Round page; content depends on phase (§8.2) |
-| POST | `/c/{club}/rounds/{month}/theme` | Picker sets theme (`theme_pending`) |
+| POST | `/c/{club}/rounds/{month}/theme` | Picker or admin sets theme (`theme_pending`) |
 | POST | `/c/{club}/rounds/{month}/submission/search` | Fragment: candidate link matches for the typed artist + title (§5.5) |
 | GET | `/c/{club}/rounds/{month}/submission/manual-url` | Fragment: the "paste my own URL" input |
 | POST | `/c/{club}/rounds/{month}/submission` | Create/update the current player's song (matched candidate or manual URL) |
 | GET | `/c/{club}/rounds/{month}/vote` | Ballot form (`voting`) |
-| POST | `/c/{club}/rounds/{month}/ballot` | Save ballot + guesses |
+| POST | `/c/{club}/rounds/{month}/ballot` | Save ballot + guesses, or the vote in a final |
 | GET | `/c/{club}/rounds/{month}/results` | Results (`closed` only; 404/redirect otherwise) |
-| GET | `/c/{club}/stats` | Cumulative leaderboard and stats |
+| GET | `/c/{club}/stats` | Leaderboard and stats for the open season, `?season=N` or `?season=all` |
 | GET | `/c/{club}/stats/players/{id}` | Per-player drill-down |
 | GET | `/c/{club}/admin` | Admin dashboard: players, current round |
 | POST | `/c/{club}/admin/players` | Add / deactivate players, toggle admin |
 | POST | `/c/{club}/admin/rounds` | **Kick off a round** (month; picker chosen randomly) |
-| POST | `/c/{club}/admin/rounds/{month}/reroll` | Re-roll picker (`theme_pending` only) |
 | GET | `/c/{club}/admin/rounds/{month}/review` | Review page: tallies, duplicates, candidate quotes |
 | POST | `/c/{club}/admin/rounds/{month}/submissions/{id}/delete` | Delete a submission (e.g. if a player chose the wrong song) |
 | POST | `/c/{club}/admin/rounds/{month}/song-keys` | Edit a submission's `song_key` (merge/split duplicates) |
 | POST | `/c/{club}/admin/rounds/{month}/quotes` | Add / remove / reorder featured quotes |
-| POST | `/c/{club}/admin/rounds/{month}/publish` | Publish: score, write events, close |
-| POST | `/c/{club}/admin/rounds/{month}/recompute` | Re-run scoring for a closed round |
+| POST | `/c/{club}/admin/rounds/{month}/publish` | Publish: close the round |
 
 Club creation is deliberately **not** a web route for now: use the CLI (`musiclub club add --slug friends --name "Friday Friends"`), which keeps the exposed surface small. Easy to add a site-admin page later.
 
@@ -495,7 +378,7 @@ For now: `/c/{club}/whoami` shows a list of the club's players; choosing one sto
 
 ## 9. Statistics
 
-All computed with SQL over the raw tables plus `score_events`, filtered by `club_id` (and `round_id` for monthly views). Nothing is cached; at this size every query is instant. Stats pages only show data from `closed` rounds.
+All computed with SQL over the views in §7, filtered by `club_id` (and `round_id` for monthly views). Nothing is cached; at this size every query is instant. Stats pages only show data from `closed` rounds.
 
 ### 9.1 Monthly
 
@@ -522,10 +405,10 @@ GROUP BY s.player_id
 ORDER BY pct DESC;
 ```
 
-### 9.2 Cumulative (per club)
+### 9.2 Cumulative (per season, or all time)
 
-- **Leaderboard:** total points, rounds played, average per round (`score_events` grouped by player).
-- **Honours:** number of times each player has won Best Song, Best Theme Fit and Overall; trendsetter total.
+- **Leaderboard:** total points, rounds played, average per round (`player_totals`).
+- **Honours:** number of times each player has won Best Song, Best Theme Fit, Overall and song of the season; trendsetter total.
 - **Guessing:** same three guess stats as monthly, aggregated over all closed rounds. Because the number of players varies per round, also show the chance baseline for context (a random full assignment is correct about 1 in *n−1* of the time).
 - **Guess matrix:** "how often does *A* correctly guess *B*'s songs" as a plain HTML table (heatmap by CSS).
 - **Points over time:** inline server-rendered SVG, no JS chart library.
@@ -537,8 +420,7 @@ ORDER BY pct DESC;
 ```go
 type Service interface {
     // Admin
-    StartRound(ctx, clubID, month string) (Round, error)   // creates row, picks picker
-    RerollPicker(ctx, roundID) error                       // theme_pending only
+    StartRound(ctx, clubID, month string) (Round, error)   // picks a picker, or starts the final
     SetSongKey(ctx, roundID, submissionID, key string) error // review only
     SetQuotes(ctx, roundID, []QuoteInput) error            // review only; validates winners
     Publish(ctx, roundID) error                            // review -> closed
@@ -549,15 +431,12 @@ type Service interface {
     SubmitSong(ctx, roundID, playerID, Song) error  // Song carries a LinkChoice (matched or manual); validates the URL
     SaveBallot(ctx, roundID, voterID, BallotInput) error
 
-    // Scheduler
-    Tick(ctx, now time.Time) error // advances submitting->voting->review; idempotent
 }
 ```
 
 - Entering `voting` assigns a random `position` to each submission, stable for the round but not guessable.
-- `Publish` runs in **one transaction**: load results → `scoring.Score` → delete+insert `score_events` → set `phase='closed'`, `closed_at`. It refuses to run if there are no featured quotes for a winning category *unless* the admin explicitly confirms (so results aren't published half-curated by accident).
-- `recompute` re-runs the scoring step for a closed round (use after rule changes or a late `song_key` correction).
-- `Tick` iterates over all clubs; it takes an injected clock (`now`) for testing.
+- `Publish` sets `phase='closed'` and `closed_at`; the scores follow (§7). It refuses to run if there are no featured quotes for a winning category *unless* the admin explicitly confirms (so results aren't published half-curated by accident).
+- Advancing (`store.Rounds.AdvancePhases`) is one `UPDATE` across all clubs; it takes an injected clock (`now`) for testing.
 
 ## 11. Edge Cases
 
@@ -568,8 +447,10 @@ type Service interface {
 - **Trendsetter ties on timestamp:** earliest `submitted_at`, then lowest `id`.
 - **Three+ identical songs:** the first submitter gets one point per *other* entry (so 2 points for 3 total).
 - **Players joining/leaving:** `active` flag plus deriving a round's participants from its submissions and ballots rather than the live player list, so history is stable.
-- **Picker unavailable:** admin re-rolls. If they never set a theme, admin can re-roll or delete the empty round.
-- **Admin edits `song_key` after publish:** run `recompute`.
+- **Picker unavailable:** an admin sets the theme for them.
+- **No favourites all season:** the final has nothing to vote on, so it goes straight to review; publishing it still ends the season.
+- **One player owns every finalist:** they can't vote, and the final doesn't wait for them.
+- **Admin edits `song_key` after publish:** scores update straight away.
 - **No provider configured, API down, or quota exhausted:** the form shows only the manual URL input; submitting always works.
 - **No good match:** the player chooses "none of these" and pastes a URL.
 - **Wrong match confirmed by mistake:** the player must ask the admin to delete their submission so they can submit again.
@@ -623,7 +504,7 @@ The whole state is one file. Simplest: a host cron running `sqlite3 club.db ".ba
 These are my interpretations of the rules; each is a small, local change if wrong.
 
 1. **Own-song votes:** a player cannot vote for their own song in either category.
-2. **Category bonus:** +1 *per category won*, so a song winning both categories earns +2 (a single "+1 for winning either" would be a one-line change in `Rules`/`categoryWinners`).
+2. **Category bonus:** +1 *per category won*, so a song winning both categories earns +2 (a single "+1 for winning either" would be a small change to the `score_events` view).
 3. **Overall winner:** favourite votes + best-fit votes combined. It is a stat/honour only and earns no extra points.
 4. **Duplicates in voting:** duplicate songs appear as separate entries and are voted on and scored independently; each entry's submitter gets the votes cast for it.
 5. **Featured quotes:** taken from the voters' comments on the winning songs (the favourite comment for the Best Song winner, the best-fit comment for the Best Theme winner). If you meant the submitter's own `note` as well, it is trivial to offer it as another candidate in the picker.
@@ -637,7 +518,7 @@ These are my interpretations of the rules; each is a small, local change if wron
 
 ## 14. Testing Strategy
 
-- **`scoring`:** table-driven unit tests; the most valuable tests in the project. Cases: simple round, tied winners, zero votes, both-category winner, 2- and 3-way duplicates, trendsetter order after a key-changing edit.
+- **Scoring and rules:** tests against in-memory SQLite (`store/scores_test.go`, `store/rules_test.go`); the most valuable tests in the project. They cover ties, zero votes, duplicates, every phase transition and every refusal.
 - **`songkey`:** table of equivalent/non-equivalent titles (`feat.`, remasters, punctuation, accents).
 - **`linkresolver`:** the resolver is tested with a fake `Provider` (cache hit and expiry, the two-result cap, errors not cached, no provider); the YouTube Music client's result mapping and header normalisation are pure functions tested directly; URL validation covers scheme, `javascript:` rejection and tracking params. Handlers are tested with a fake `Provider`, so no test touches the network.
 - **`rounds`:** phase-transition tests with an injected clock against in-memory SQLite, including the full-assignment validator and the review→publish flow.
@@ -652,7 +533,7 @@ These are my interpretations of the rules; each is a small, local change if wron
 4. Submission form (manual URL only at first, with `songkey` and URL validation) and the submitting-phase page.
 5. `Tick` and the scheduler (`submitting → voting → review`).
 6. Ballot form with guess assignment (HTMX disabling of used players).
-7. `scoring` package + tests, then admin review page, quote picker and `Publish`.
+7. Scoring + tests, then admin review page, quote picker and `Publish`.
 8. Results page, then monthly and cumulative stats.
 9. Link matching (can ship independently, since the manual-URL form already works): `linkresolver` with the YouTube Music provider, candidate-card fragment, "paste my own URL" fallback and `link_cache`.
 10. Polish: countdowns, polling fragments, empty states.

@@ -14,15 +14,15 @@ const (
 )
 
 type Round struct {
-	ID               int64
-	ClubID           int64
-	Month            string // "YYYY-MM"
-	Cycle            int    // picker rotation cycle within the club
-	PickerID         int64
-	Theme            string // empty until the picker sets it
-	Phase            Phase
-	SubmissionsDueAt *time.Time // set when the theme is chosen
-	VotingDueAt      *time.Time // set when voting opens
-	CreatedAt        time.Time
-	ClosedAt         *time.Time
+	ID         int64
+	ClubID     int64
+	Month      string // "YYYY-MM"
+	Season     int    // the season's number within the club
+	IsFinal    bool   // the season's "best of the best" round
+	PickerID   int64  // zero for a final
+	PickerName string
+	Theme      string // empty until the picker sets it
+	Phase      Phase
+	DueAt      *time.Time // the current phase's deadline, if it has one
+	ClosedAt   *time.Time
 }

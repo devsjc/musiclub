@@ -98,8 +98,4 @@ func TestReviewPageRendersAndInteractions(t *testing.T) {
 	round, err := e.rounds.ByMonth(context.Background(), c.ID, "2026-03")
 	require.NoError(t, err)
 	require.Equal(t, domain.PhaseClosed, round.Phase)
-
-	// Admin recomputes
-	recompURL := "/c/friends/admin/rounds/2026-03/recompute"
-	wantStatus(t, e.do("POST", recompURL, &sam, c, nil), http.StatusSeeOther)
 }

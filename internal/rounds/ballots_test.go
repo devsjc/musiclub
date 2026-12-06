@@ -35,16 +35,13 @@ func votingRound(t *testing.T) (*Service, domain.Club, domain.Round, domain.Play
 	require.NoError(t, err)
 
 	// Advance to voting phase
-	voteDue := s.now().AddDate(0, 0, 14)
-	_, err = database.Exec(`UPDATE rounds SET phase = 'voting', voting_due_at = ? WHERE id = ?`,
-		voteDue.UTC().Format("2006-01-02 15:04:05"), r.ID)
-	require.NoError(t, err)
+	require.NoError(t, s.rounds.ForceAdvance(ctx, club.ID, r.ID, s.now()))
 
 	return s, club, r, sam, kit, pat, []domain.Submission{sub1, sub2, sub3}, database
 }
 
 func TestSubmitBallotValid(t *testing.T) {
-	s, club, r, sam, kit, pat, subs, _ := votingRound(t)
+	s, club, r, sam, kit, pat, subs, database := votingRound(t)
 	ctx := context.Background()
 
 	form := url.Values{
@@ -59,14 +56,13 @@ func TestSubmitBallotValid(t *testing.T) {
 	err := s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, form)
 	require.NoError(t, err)
 
-	b, err := s.ballots.ByVoter(ctx, club.ID, r.ID, sam.ID)
-	require.NoError(t, err)
-	require.Equal(t, sam.ID, b.VoterID)
-	require.Equal(t, subs[1].ID, b.FavoriteSubmissionID)
-	require.Equal(t, "Great track", b.FavoriteComment)
-	require.Equal(t, subs[2].ID, b.BestFitSubmissionID)
-	require.Equal(t, "Fits well", b.BestFitComment)
-	require.Len(t, b.Guesses, 2)
+	var fav, fit, guesses int64
+	var favComment, fitComment string
+	require.NoError(t, database.QueryRow(`SELECT favorite_submission_id, favorite_comment, best_fit_submission_id, best_fit_comment,
+		(SELECT COUNT(*) FROM guesses) FROM ballots WHERE voter_id = ?`, sam.ID).Scan(&fav, &favComment, &fit, &fitComment, &guesses))
+	require.Equal(t, []int64{subs[1].ID, subs[2].ID, 2}, []int64{fav, fit, guesses})
+	require.Equal(t, "Great track", favComment)
+	require.Equal(t, "Fits well", fitComment)
 }
 
 func TestSubmitBallotValidation(t *testing.T) {
@@ -85,44 +81,44 @@ func TestSubmitBallotValidation(t *testing.T) {
 	// Favorite and best fit cannot be the same
 	f := validForm()
 	f.Set("best_fit_submission_id", fmt.Sprintf("%d", subs[1].ID))
-	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), ErrInvalidBallot)
+	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), store.ErrInvalidBallot)
 
 	// Cannot vote for own song as favorite
 	f = validForm()
 	f.Set("favorite_submission_id", fmt.Sprintf("%d", subs[0].ID))
-	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), ErrInvalidBallot)
+	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), store.ErrInvalidBallot)
 
 	// Cannot vote for own song as best fit
 	f = validForm()
 	f.Set("best_fit_submission_id", fmt.Sprintf("%d", subs[0].ID))
-	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), ErrInvalidBallot)
+	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), store.ErrInvalidBallot)
 
 	// Non-existent song ID
 	f = validForm()
 	f.Set("favorite_submission_id", "9999")
-	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), ErrInvalidBallot)
+	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), store.ErrInvalidBallot)
 
 	// Missing guess
 	f = validForm()
 	f.Del(fmt.Sprintf("guess_%d", subs[1].ID))
-	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), ErrInvalidBallot)
+	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), store.ErrInvalidBallot)
 
 	// Guessing oneself
 	f = validForm()
 	f.Set(fmt.Sprintf("guess_%d", subs[1].ID), fmt.Sprintf("%d", sam.ID))
-	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), ErrInvalidBallot)
+	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), store.ErrInvalidBallot)
 
 	// Duplicate player guessed
 	f = validForm()
 	f.Set(fmt.Sprintf("guess_%d", subs[2].ID), fmt.Sprintf("%d", kit.ID))
-	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), ErrInvalidBallot)
+	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), store.ErrInvalidBallot)
 
 	// Guessing a player who did not submit a song
 	alex, err := store.NewPlayers(database).Create(ctx, club.ID, "alex", false)
 	require.NoError(t, err)
 	f = validForm()
 	f.Set(fmt.Sprintf("guess_%d", subs[1].ID), fmt.Sprintf("%d", alex.ID))
-	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), ErrInvalidBallot)
+	require.ErrorIs(t, s.SubmitBallot(ctx, club.ID, r.ID, sam.ID, f), store.ErrInvalidBallot)
 }
 
 func TestSubmitBallotNonSubmitterVoter(t *testing.T) {
@@ -145,8 +141,7 @@ func TestSubmitBallotNonSubmitterVoter(t *testing.T) {
 	err = s.SubmitBallot(ctx, club.ID, r.ID, alex.ID, form)
 	require.NoError(t, err)
 
-	b, err := s.ballots.ByVoter(ctx, club.ID, r.ID, alex.ID)
-	require.NoError(t, err)
-	require.Equal(t, alex.ID, b.VoterID)
-	require.Len(t, b.Guesses, 3)
+	var guesses int
+	require.NoError(t, database.QueryRow(`SELECT COUNT(*) FROM guesses`).Scan(&guesses))
+	require.Equal(t, 3, guesses)
 }

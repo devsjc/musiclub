@@ -69,7 +69,7 @@ func TestReviewDataAndQuotes(t *testing.T) {
 	require.Equal(t, "Pat fits best!", data.FeaturedQuotes[0].Quote)
 
 	// Deleting quote
-	require.NoError(t, s.DeleteFeaturedQuote(ctx, club.ID, r.ID, data.FeaturedQuotes[0].ID))
+	require.NoError(t, s.quotes.Delete(ctx, club.ID, r.ID, data.FeaturedQuotes[0].ID))
 	data, err = s.Review(ctx, club.ID, r.ID)
 	require.NoError(t, err)
 	require.Empty(t, data.FeaturedQuotes)
@@ -85,8 +85,8 @@ func TestSetSongKey(t *testing.T) {
 	require.Equal(t, "merged_key", updated.SongKey)
 }
 
-func TestPublishAndRecompute(t *testing.T) {
-	s, club, r, _, _, _, subs := reviewRound(t)
+func TestPublish(t *testing.T) {
+	s, club, r, _, _, _, _ := reviewRound(t)
 	ctx := context.Background()
 
 	// Publish without quotes fails unless forced
@@ -101,9 +101,4 @@ func TestPublishAndRecompute(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, domain.PhaseClosed, closedRound.Phase)
 	require.NotNil(t, closedRound.ClosedAt)
-
-	// Recompute on closed round succeeds
-	require.NoError(t, s.Recompute(ctx, club.ID, r.ID))
-
-	_ = subs
 }

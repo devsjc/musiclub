@@ -61,9 +61,9 @@ func setupClosedRound(t *testing.T) (*Store, *rounds.Service, domain.Club, domai
 		FavoriteComment:      "Kit's song is great",
 		BestFitSubmissionID:  sub3.ID,
 		BestFitComment:       "Pat fits rain",
-		Guesses: []domain.Guess{
-			{SubmissionID: sub2.ID, GuessedPlayerID: kit.ID},
-			{SubmissionID: sub3.ID, GuessedPlayerID: pat.ID},
+		Guesses: map[int64]int64{
+			sub2.ID: kit.ID,
+			sub3.ID: pat.ID,
 		},
 	}
 	require.NoError(t, ballots.Create(ctx, club.ID, bSam, time.Now()))
@@ -76,9 +76,9 @@ func setupClosedRound(t *testing.T) (*Store, *rounds.Service, domain.Club, domai
 		FavoriteComment:      "Sam's song is cool",
 		BestFitSubmissionID:  sub3.ID,
 		BestFitComment:       "Pat's song fits best",
-		Guesses: []domain.Guess{
-			{SubmissionID: sub1.ID, GuessedPlayerID: sam.ID},
-			{SubmissionID: sub3.ID, GuessedPlayerID: pat.ID},
+		Guesses: map[int64]int64{
+			sub1.ID: sam.ID,
+			sub3.ID: pat.ID,
 		},
 	}
 	require.NoError(t, ballots.Create(ctx, club.ID, bKit, time.Now()))
@@ -93,8 +93,8 @@ func setupClosedRound(t *testing.T) (*Store, *rounds.Service, domain.Club, domai
 	// Publish round (force=true)
 	require.NoError(t, svc.Publish(ctx, club.ID, r.ID, true))
 
-	closedRound, err := svc.StartRound(ctx, club.ID, "2026-04") // just to verify, wait, club round:
-	_ = closedRound
+	_, err = svc.StartRound(ctx, club.ID, "2026-04") // the next one is open
+	require.NoError(t, err)
 	r, err = store.NewRounds(database).Get(ctx, club.ID, r.ID)
 	require.NoError(t, err)
 	require.Equal(t, domain.PhaseClosed, r.Phase)
@@ -138,16 +138,31 @@ func TestMonthSummary(t *testing.T) {
 }
 
 func TestClubStats(t *testing.T) {
-	statsStore, _, club, _, _, _, _ := setupClosedRound(t)
+	statsStore, svc, club, _, _, _, pat := setupClosedRound(t)
 	ctx := context.Background()
+	open, err := store.NewRounds(statsStore.db).Current(ctx, club.ID)
+	require.NoError(t, err)
+	require.NoError(t, svc.SetTheme(ctx, club.ID, open.ID, open.PickerID, "Sun"))
+	_, err = svc.SubmitSong(ctx, club.ID, open.ID, pat.ID, rounds.Song{Artist: "Nina", Title: "Song 4", URL: "https://example.com/4"})
+	require.NoError(t, err)
 
-	cs, err := statsStore.ClubStats(ctx, club.ID)
+	cs, err := statsStore.ClubStats(ctx, club.ID, 0)
 	require.NoError(t, err)
 
 	require.Equal(t, club.ID, cs.ClubID)
 	require.NotEmpty(t, cs.Leaderboard)
 	require.NotEmpty(t, cs.Honours)
 	require.Len(t, cs.MatrixPlayers, 3) // Sam, Kit, Pat
+
+	// Pat leads, with a song in the open round not yet counting as played.
+	top := cs.Leaderboard[0]
+	require.Equal(t, pat.ID, top.PlayerID)
+	require.Equal(t, 3, top.TotalPoints)
+	require.Equal(t, 1, top.RoundsPlayed)
+	require.Equal(t, 3.0, top.AvgPerRound)
+	for _, h := range cs.Honours {
+		require.Equal(t, h.PlayerID == pat.ID, h.OverallWins == 1, h.Name)
+	}
 
 	// Guess Matrix check
 	require.NotEmpty(t, cs.GuessMatrix)
@@ -163,6 +178,8 @@ func TestPlayerProfile(t *testing.T) {
 	require.Equal(t, pat.ID, prof.Player.ID)
 	require.Equal(t, 1, prof.RoundsPlayed)
 	require.Equal(t, 1, prof.Honours.BestFitWins)
+	require.Equal(t, 1, prof.Honours.OverallWins)
+	require.Equal(t, 3, prof.TotalPoints) // two votes and a category win
 	require.Len(t, prof.Songs, 1)
 	require.Equal(t, "Bowie", prof.Songs[0].Artist)
 }
