@@ -20,8 +20,7 @@ type adminView struct {
 	Season       store.SeasonProgress
 	Round        *roundView // the round in progress, if any
 	Submissions  []domain.Submission
-	Audio        *store.MediaCounts // the round's downloads; nil when there is nothing to say
-	DefaultMonth string             // pre-filled in the "start a round" form
+	DefaultMonth string // pre-filled in the "start a round" form
 }
 
 func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, status int, msg string) {
@@ -46,16 +45,6 @@ func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, status int,
 		if view.Submissions, err = s.submissions.List(ctx, club.ID, round.ID); err != nil {
 			s.serverError(w, r, err)
 			return
-		}
-		if s.audioDir != "" {
-			c, err := s.media.Counts(ctx, club.ID, round.ID)
-			if err != nil {
-				s.serverError(w, r, err)
-				return
-			}
-			if c != (store.MediaCounts{}) {
-				view.Audio = &c
-			}
 		}
 	case !errors.Is(err, store.ErrNotFound):
 		s.serverError(w, r, err)

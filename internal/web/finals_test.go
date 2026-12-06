@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"musiclub/internal/store"
 )
 
 // The season's last round, from starting it on the admin page to the next season.
@@ -39,10 +41,13 @@ func TestFinalFlow(t *testing.T) {
 
 	// The favourites are up; you can't choose your own.
 	option := func(i int) string { return fmt.Sprintf(`<option value="%d">`, subs[i].ID) }
+	require.NoError(t, store.NewAudio(e.db).Save(ctx, store.WantedAudio{SubmissionID: subs[0].ID, URL: subs[0].URL}, []byte("mp3")))
 	body := e.do("GET", page, &sam, c, nil).Body.String()
 	require.NotContains(t, body, option(0))
 	require.Contains(t, body, option(1))
 	require.NotContains(t, body, option(2), "pat's song won best fit, not favourite")
+	require.Contains(t, body, fmt.Sprintf(`src="%s/songs/%d/audio"`, page, subs[0].ID))
+	wantStatus(t, e.do("GET", fmt.Sprintf("%s/songs/%d/audio", page, subs[0].ID), &sam, c, nil), http.StatusOK)
 
 	vote := func(i int) url.Values { return url.Values{"submission_id": {fmt.Sprint(subs[i].ID)}} }
 	wantStatus(t, e.do("POST", page+"/ballot", &sam, c, vote(0)), http.StatusUnprocessableEntity)

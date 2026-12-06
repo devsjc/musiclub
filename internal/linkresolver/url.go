@@ -44,9 +44,7 @@ var trackingParams = []string{"si", "feature", "context", "fbclid", "gclid", "ig
 
 // CleanManualURL validates a link the player pasted and returns it in the form
 // to store, along with the service it belongs to ("other" if not recognised).
-// Any http(s) host is accepted. The link itself is never fetched by the app, so
-// an optional audio download (internal/media) applies its own allowlist before
-// it hands a link to yt-dlp (§5.5).
+// Any http(s) host is accepted; the link is not fetched here (§5.5).
 func CleanManualURL(raw string) (cleaned, service string, err error) {
 	raw = strings.TrimSpace(raw)
 	switch {

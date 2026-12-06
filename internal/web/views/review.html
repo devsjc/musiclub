@@ -100,32 +100,6 @@
 
 {{end}}
 
-{{if .Audio}}
-<h2>Audio</h2>
-{{if not .Round.IsFinal}}<p class="muted">When the round is published, only the favourite's audio is kept, for the season's final.</p>{{end}}
-<table class="compact">
-  <tr><th>Artist — Title</th><th>Download</th><th></th></tr>
-  {{range .Audio}}
-  <tr>
-    <td>{{.Artist}} — {{.Title}}</td>
-    <td>
-      {{if eq .Status "ready"}}ready
-      {{else if eq .Status "failed"}}<span class="error">failed</span>: {{.Error}}
-      {{else if eq .Status "skipped"}}not downloadable
-      {{else}}waiting{{if .Attempts}} (attempt {{.Attempts}} failed: {{.Error}}){{end}}{{end}}
-    </td>
-    <td>
-      {{if or (ne .Status "pending") .Attempts}}
-      <form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{$.Data.Round.Month}}/submissions/{{.ID}}/audio/retry">
-        <button class="small">{{if eq .Status "ready"}}Download again{{else}}Retry{{end}}</button>
-      </form>
-      {{end}}
-    </td>
-  </tr>
-  {{end}}
-</table>
-{{end}}
-
 <h2>Publish</h2>
 {{if eq .Round.Phase "review"}}
 <form method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{.Round.Month}}/publish">

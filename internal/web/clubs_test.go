@@ -31,9 +31,8 @@ type env struct {
 
 func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
 
-// newEnvWith is newEnv with a link-matching provider (nil: none configured) and
-// any server options.
-func newEnvWith(t *testing.T, provider linkresolver.Provider, opts ...Option) *env {
+// newEnvWith is newEnv with a link-matching provider (nil: none configured).
+func newEnvWith(t *testing.T, provider linkresolver.Provider) *env {
 	t.Helper()
 	d, err := db.Open(":memory:")
 	require.NoError(t, err)
@@ -42,7 +41,7 @@ func newEnvWith(t *testing.T, provider linkresolver.Provider, opts ...Option) *e
 	return &env{
 		t:           t,
 		db:          d,
-		h:           NewServer(d, "test-secret", time.UTC, resolver, opts...).Handler(),
+		h:           NewServer(d, "test-secret", time.UTC, resolver).Handler(),
 		clubs:       store.NewClubs(d),
 		players:     store.NewPlayers(d),
 		rounds:      store.NewRounds(d),

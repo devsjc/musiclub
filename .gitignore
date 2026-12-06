@@ -3,4 +3,3 @@ bin/
 *.db-shm
 *.db-wal
 ytmusic_headers*
-/audio/

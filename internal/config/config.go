@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -17,12 +16,7 @@ type Config struct {
 	Location           *time.Location // deadlines are interpreted in this zone
 	YTMusicHeadersJSON string         // browser headers for the YouTube Music API; empty disables link matching
 	LinkCacheTTL       time.Duration
-
-	// Audio downloads (internal/media). Off unless DownloadsEnabled.
-	DownloadsEnabled bool
-	AudioDir         string // absolute
-	YTDLPPath        string // yt-dlp binary, name or path
-	FFmpegPath       string // ffmpeg binary, name or path
+	YTDLPPath          string // the yt-dlp program; empty disables audio downloads
 }
 
 // Load reads configuration from the environment. It does not require
@@ -41,6 +35,7 @@ func Load() (Config, error) {
 		CookieSecret:       os.Getenv("COOKIE_SECRET"),
 		YTMusicHeadersJSON: os.Getenv("YTMUSIC_HEADERS_JSON"),
 		LinkCacheTTL:       ttl,
+		YTDLPPath:          os.Getenv("YTDLP_PATH"),
 	}
 
 	if _, err := strconv.ParseUint(cfg.Port, 10, 16); err != nil {
@@ -53,10 +48,6 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("TIMEZONE %q: %w", tz, err)
 	}
 	cfg.Location = loc
-
-	if err := cfg.loadDownloads(); err != nil {
-		return Config{}, err
-	}
 
 	return cfg, nil
 }
@@ -74,24 +65,4 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-// loadDownloads reads the audio download settings. Paths are made absolute
-// here because DB_PATH, which AUDIO_DIR defaults next to, is often relative and
-// the downloader runs yt-dlp from other working directories.
-func (c *Config) loadDownloads() error {
-	enabled := getenv("DOWNLOADS_ENABLED", "false")
-	on, err := strconv.ParseBool(enabled)
-	if err != nil {
-		return fmt.Errorf("DOWNLOADS_ENABLED %q is not a boolean", enabled)
-	}
-	c.DownloadsEnabled = on
-	c.YTDLPPath = getenv("YTDLP_PATH", "yt-dlp")
-	c.FFmpegPath = getenv("FFMPEG_PATH", "ffmpeg")
-
-	dir := getenv("AUDIO_DIR", filepath.Join(filepath.Dir(c.DBPath), "audio"))
-	if c.AudioDir, err = filepath.Abs(dir); err != nil {
-		return fmt.Errorf("AUDIO_DIR %q: %w", dir, err)
-	}
-	return nil
 }

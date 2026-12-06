@@ -1,14 +1,11 @@
 package web
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"musiclub/internal/domain"
-	"musiclub/internal/rounds"
-	"musiclub/internal/store"
 )
 
 func (s *Server) handleAdminReview(w http.ResponseWriter, r *http.Request, round domain.Round) {
@@ -30,49 +27,7 @@ func (s *Server) renderReview(w http.ResponseWriter, r *http.Request, round doma
 		s.serverError(w, r, err)
 		return
 	}
-	view := reviewPage{ReviewData: data}
-	if s.audioDir != "" {
-		if view.Audio, err = s.audioRows(ctx, data); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-	}
-	s.render(w, r, status, "review", page{Title: "Review " + round.Month, Error: msg, Data: view})
-}
-
-// reviewPage is the review template's data.
-type reviewPage struct {
-	rounds.ReviewData
-	Audio []audioRow // empty when downloads are off
-}
-
-// audioRow is a song and its download. The review page may show these because it
-// lists songs without saying who submitted them.
-type audioRow struct {
-	ID            int64
-	Artist, Title string
-	store.MediaState
-}
-
-// audioRows pairs the round's songs (a final's finalists) with their downloads.
-func (s *Server) audioRows(ctx context.Context, d rounds.ReviewData) ([]audioRow, error) {
-	states, err := s.media.States(ctx, d.Round.ClubID, d.Round.ID)
-	if err != nil {
-		return nil, err
-	}
-	var out []audioRow
-	add := func(id int64, artist, title string) {
-		if st, ok := states[id]; ok {
-			out = append(out, audioRow{ID: id, Artist: artist, Title: title, MediaState: st})
-		}
-	}
-	for _, sub := range d.Submissions {
-		add(sub.ID, sub.Artist, sub.Title)
-	}
-	for _, f := range d.Finalists {
-		add(f.SubmissionID, f.Artist, f.Title)
-	}
-	return out, nil
+	s.render(w, r, status, "review", page{Title: "Review " + round.Month, Error: msg, Data: data})
 }
 
 // finishReview is finish for an edit on the review page.

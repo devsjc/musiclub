@@ -205,10 +205,8 @@ func (s *Server) fillRound(ctx context.Context, view *roundPage) (err error) {
 		songs = len(view.Finalists) > 0
 	}
 
-	if s.audioDir != "" {
-		if view.Audio, err = s.media.ReadySubmissions(ctx, view.ClubID, view.ID); err != nil {
-			return err
-		}
+	if view.Audio, err = s.audio.Playable(ctx, view.ID); err != nil {
+		return err
 	}
 
 	player := playerFrom(ctx)

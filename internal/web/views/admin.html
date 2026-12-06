@@ -43,15 +43,6 @@
 {{else}}
 <p class="muted">Nobody has submitted a song yet.</p>
 {{end}}
-{{with $.Data.Audio}}
-<p>Audio downloads: {{.Ready}} ready{{if .Pending}}, {{.Pending}} waiting{{end}}{{if .Failed}}, {{.Failed}} failed{{end}}{{if .Skipped}}, {{.Skipped}} not downloadable{{end}}.
-{{if .Failed}}
-<form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{$.Data.Round.Month}}/audio/retry">
-  <button>Retry failed downloads</button>
-</form>
-{{end}}
-</p>
-{{end}}
 
 {{end}}
 {{else}}
