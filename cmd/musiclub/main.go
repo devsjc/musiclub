@@ -1,7 +1,9 @@
 // Command musiclub runs the music club server and its small admin subcommands.
 //
 //	musiclub                                    run the server
-//	musiclub club add --slug S --name N         create a club
+//	musiclub club add --name N [--slug S]       create a club, by default with a random slug
+//	musiclub club list                          list the clubs and their links
+//	musiclub club rotate --slug S               give a club a new random slug, e.g. if its link leaks
 //	musiclub player add --club S --name N [--admin]
 //	                                             add a player (the first admin has to come from here)
 //	musiclub healthcheck                        GET /healthz (for Docker HEALTHCHECK)
@@ -48,17 +50,24 @@ func run(args []string) error {
 	case "healthcheck":
 		return healthcheck(cfg)
 	case "club":
-		if len(args) >= 2 && args[1] == "add" {
-			return clubAdd(cfg, args[2:])
+		if len(args) >= 2 {
+			switch args[1] {
+			case "add":
+				return clubAdd(cfg, args[2:])
+			case "list":
+				return clubList(cfg)
+			case "rotate":
+				return clubRotate(cfg, args[2:])
+			}
 		}
-		return errors.New("usage: musiclub club add --slug SLUG --name NAME")
+		return errors.New("usage: musiclub club add --name NAME [--slug SLUG] | list | rotate --slug SLUG")
 	case "player":
 		if len(args) >= 2 && args[1] == "add" {
 			return playerAdd(cfg, args[2:])
 		}
 		return errors.New("usage: musiclub player add --club SLUG --name NAME [--admin]")
 	default:
-		return fmt.Errorf("unknown command %q (try: club add, player add, healthcheck)", args[0])
+		return fmt.Errorf("unknown command %q (try: club add, club list, club rotate, player add, healthcheck)", args[0])
 	}
 }
 
@@ -112,10 +121,13 @@ func serve(cfg config.Config) error {
 
 func clubAdd(cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("club add", flag.ContinueOnError)
-	slug := fs.String("slug", "", "URL slug, e.g. friday-friends")
+	slug := fs.String("slug", "", "URL slug; anyone who knows it can use the club (default random)")
 	name := fs.String("name", "", "display name")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *slug == "" {
+		*slug = store.NewSlug()
 	}
 
 	database, err := db.Open(cfg.DBPath)
@@ -129,6 +141,50 @@ func clubAdd(cfg config.Config, args []string) error {
 		return err
 	}
 	fmt.Printf("created club %q at /c/%s\n", club.Name, club.Slug)
+	return nil
+}
+
+func clubList(cfg config.Config) error {
+	database, err := db.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+
+	clubs, err := store.NewClubs(database).List(context.Background())
+	if err != nil {
+		return err
+	}
+	for _, c := range clubs {
+		fmt.Printf("%s\t/c/%s\n", c.Name, c.Slug)
+	}
+	return nil
+}
+
+func clubRotate(cfg config.Config, args []string) error {
+	fs := flag.NewFlagSet("club rotate", flag.ContinueOnError)
+	slug := fs.String("slug", "", "the club's current slug")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	database, err := db.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+
+	ctx := context.Background()
+	clubs := store.NewClubs(database)
+	club, err := clubs.BySlug(ctx, *slug)
+	if err != nil {
+		return fmt.Errorf("club %q: %w", *slug, err)
+	}
+	newSlug := store.NewSlug()
+	if err := clubs.SetSlug(ctx, club.ID, newSlug); err != nil {
+		return err
+	}
+	fmt.Printf("club %q is now at /c/%s\n", club.Name, newSlug)
 	return nil
 }
 

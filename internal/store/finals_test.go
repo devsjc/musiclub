@@ -142,7 +142,8 @@ func TestFinalDoesNotWaitForAPlayerWithEveryFinalist(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, r.ID, t0))
 	require.NoError(t, NewBallots(e.rounds.db).Create(ctx, e.club.ID, domain.Ballot{
-		RoundID: r.ID, VoterID: b.ID, FavoriteSubmissionID: sa.ID, BestFitSubmissionID: sr.ID, Guesses: truth(b.ID, sa, sr)}, t0))
+		RoundID: r.ID, VoterID: b.ID, FavoriteSubmissionID: sa.ID, BestFitSubmissionID: sr.ID, Guesses: truth(b.ID, sa, sr),
+	}, t0))
 	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, r.ID, t0))
 	require.NoError(t, e.rounds.Publish(ctx, e.club.ID, r.ID, t0))
 	require.NoError(t, e.players.SetActive(ctx, e.club.ID, retired.ID, false)) // doesn't hold up the final

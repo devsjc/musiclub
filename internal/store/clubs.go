@@ -3,7 +3,9 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"regexp"
 	"strings"
@@ -21,6 +23,14 @@ var (
 type Clubs struct{ db *sql.DB }
 
 func NewClubs(db *sql.DB) *Clubs { return &Clubs{db: db} }
+
+// NewSlug returns an unguessable slug: 128 random bits in hex. Anyone who knows
+// a club's slug can use the club, so it doubles as the club's password.
+func NewSlug() string {
+	b := make([]byte, 16)
+	rand.Read(b) // never fails
+	return hex.EncodeToString(b)
+}
 
 // Create inserts a new club with the default window lengths. The name is
 // stored in lower case.
@@ -42,6 +52,15 @@ func (s *Clubs) Create(ctx context.Context, slug, name string) (domain.Club, err
 		return domain.Club{}, err
 	}
 	return s.get(ctx, `id = ?`, id)
+}
+
+// SetSlug changes a club's slug, so that links to the old one stop working.
+func (s *Clubs) SetSlug(ctx context.Context, clubID int64, slug string) error {
+	if !slugPattern.MatchString(slug) {
+		return ErrInvalidSlug
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE clubs SET slug = ? WHERE id = ?`, slug, clubID)
+	return ruleError(err, nil)
 }
 
 // BySlug returns the club with the given slug, or ErrNotFound.
