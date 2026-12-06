@@ -1,0 +1,90 @@
+-- The round state machine and the rules that depend on it. The RAISE messages
+-- are codes that store.ruleError (internal/store/errors.go) turns into Go errors.
+
+-- theme_pending -> submitting -> voting -> review -> closed, one step at a time.
+CREATE TRIGGER rounds_start BEFORE INSERT ON rounds
+WHEN NEW.phase <> 'theme_pending'
+BEGIN SELECT RAISE(ABORT, 'wrong_phase'); END;
+
+CREATE TRIGGER rounds_transition BEFORE UPDATE OF phase ON rounds
+WHEN OLD.phase <> NEW.phase AND (OLD.phase, NEW.phase) NOT IN (VALUES
+    ('theme_pending', 'submitting'),
+    ('submitting',    'voting'),
+    ('voting',        'review'),
+    ('review',        'closed'))
+BEGIN SELECT RAISE(ABORT, 'wrong_phase'); END;
+
+CREATE TRIGGER rounds_picker BEFORE UPDATE OF picker_id, cycle ON rounds
+WHEN OLD.phase <> 'theme_pending'
+BEGIN SELECT RAISE(ABORT, 'wrong_phase'); END;
+
+-- Opening voting shuffles the songs, so their order doesn't give away who sent them.
+CREATE TRIGGER rounds_shuffle AFTER UPDATE OF phase ON rounds
+WHEN OLD.phase = 'submitting' AND NEW.phase = 'voting'
+BEGIN
+    UPDATE submissions SET position = shuffled.position
+      FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY random()) AS position
+              FROM submissions WHERE round_id = NEW.id) AS shuffled
+     WHERE submissions.id = shuffled.id;
+END;
+
+-- Songs arrive only while submitting, before the deadline, from active players.
+CREATE TRIGGER submissions_insert BEFORE INSERT ON submissions
+BEGIN
+    SELECT RAISE(ABORT, 'wrong_phase')     FROM rounds  WHERE id = NEW.round_id AND phase <> 'submitting';
+    SELECT RAISE(ABORT, 'deadline_passed') FROM rounds  WHERE id = NEW.round_id AND submissions_due_at <= NEW.submitted_at;
+    SELECT RAISE(ABORT, 'inactive_player') FROM players WHERE id = NEW.player_id AND NOT active;
+END;
+
+-- After voting the songs are history. (During voting, foreign keys protect any
+-- song that is on a ballot.)
+CREATE TRIGGER submissions_delete BEFORE DELETE ON submissions
+BEGIN
+    SELECT RAISE(ABORT, 'wrong_phase') FROM rounds WHERE id = OLD.round_id AND phase NOT IN ('submitting','voting');
+END;
+
+CREATE TRIGGER submissions_song_key BEFORE UPDATE OF song_key ON submissions
+BEGIN
+    SELECT RAISE(ABORT, 'wrong_phase') FROM rounds WHERE id = NEW.round_id AND phase NOT IN ('review','closed');
+END;
+
+-- Ballots arrive only while voting, before the deadline, from active players,
+-- and never for the voter's own song.
+CREATE TRIGGER ballots_insert BEFORE INSERT ON ballots
+BEGIN
+    SELECT RAISE(ABORT, 'wrong_phase')     FROM rounds  WHERE id = NEW.round_id AND phase <> 'voting';
+    SELECT RAISE(ABORT, 'deadline_passed') FROM rounds  WHERE id = NEW.round_id AND voting_due_at <= NEW.submitted_at;
+    SELECT RAISE(ABORT, 'inactive_player') FROM players WHERE id = NEW.voter_id AND NOT active;
+    SELECT RAISE(ABORT, 'own_song')        FROM submissions
+     WHERE id IN (NEW.favorite_submission_id, NEW.best_fit_submission_id) AND player_id = NEW.voter_id;
+END;
+
+-- Nobody guesses their own song, or guesses themselves.
+CREATE TRIGGER guesses_insert BEFORE INSERT ON guesses
+BEGIN
+    SELECT RAISE(ABORT, 'own_guess')
+      FROM ballots b JOIN submissions s ON s.id = NEW.submission_id
+     WHERE b.id = NEW.ballot_id AND b.voter_id IN (s.player_id, NEW.guessed_player_id);
+END;
+
+-- Quotes are curated in review, and only for a song in a category it won.
+CREATE TRIGGER quotes_insert BEFORE INSERT ON featured_quotes
+BEGIN
+    SELECT RAISE(ABORT, 'wrong_phase') FROM rounds WHERE id = NEW.round_id AND phase <> 'review';
+    SELECT RAISE(ABORT, 'not_a_winner')
+     WHERE NOT EXISTS (SELECT 1 FROM winners w WHERE w.round_id = NEW.round_id
+                          AND w.category = NEW.category AND w.submission_id = NEW.submission_id);
+END;
+
+CREATE TRIGGER quotes_delete BEFORE DELETE ON featured_quotes
+BEGIN
+    SELECT RAISE(ABORT, 'wrong_phase') FROM rounds WHERE id = OLD.round_id AND phase <> 'review';
+END;
+
+-- A club keeps at least one active admin.
+CREATE TRIGGER players_last_admin BEFORE UPDATE OF active, is_admin ON players
+WHEN OLD.active AND OLD.is_admin AND NOT (NEW.active AND NEW.is_admin)
+BEGIN
+    SELECT RAISE(ABORT, 'last_admin')
+     WHERE NOT EXISTS (SELECT 1 FROM players WHERE club_id = OLD.club_id AND id <> OLD.id AND active AND is_admin);
+END;

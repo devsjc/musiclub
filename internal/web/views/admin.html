@@ -26,9 +26,11 @@
   <tr>
     <td>{{.PlayerName}}</td>
     <td>
+      {{if ne $.Data.Round.Phase "review"}}
       <form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{$.Data.Round.Month}}/submissions/{{.ID}}/delete" onsubmit="return confirm('Delete this submission?');">
         <button>Delete</button>
       </form>
+      {{end}}
     </td>
   </tr>
   {{end}}

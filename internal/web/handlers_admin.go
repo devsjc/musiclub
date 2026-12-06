@@ -193,6 +193,10 @@ func (s *Server) handleAdminDeleteSubmission(w http.ResponseWriter, r *http.Requ
 		http.Redirect(w, r, clubPath(ctx, "/admin"), http.StatusSeeOther)
 	case errors.Is(err, store.ErrNotFound):
 		s.fail(w, r, http.StatusNotFound, "Submission not found.")
+	case errors.Is(err, store.ErrWrongPhase):
+		s.renderAdmin(w, r, http.StatusConflict, "Songs can't be deleted once voting is over.")
+	case errors.Is(err, store.ErrSubmissionInUse):
+		s.renderAdmin(w, r, http.StatusConflict, err.Error())
 	default:
 		s.serverError(w, r, err)
 	}

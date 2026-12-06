@@ -10,27 +10,24 @@ import (
 	"musiclub/internal/domain"
 )
 
-func newVotingRound(t *testing.T) (*subsEnv, *Ballots, domain.Submission, domain.Submission) {
+// newVotingRound has three songs, by sam, kit and pat, and is open for voting.
+func newVotingRound(t *testing.T) (e *subsEnv, ballots *Ballots, pat domain.Player, subs [3]domain.Submission) {
 	t.Helper()
-	e := newSubs(t)
+	e = newSubs(t)
 	ctx := context.Background()
-
-	sub1, err := e.subs.Create(ctx, e.club.ID, e.round.ID, e.sam.ID, song("1"), t0)
-	require.NoError(t, err)
-	sub2, err := e.subs.Create(ctx, e.club.ID, e.round.ID, e.kit.ID, song("2"), t0)
-	require.NoError(t, err)
-
-	voteDue := t0.AddDate(0, 0, 14)
-	_, err = e.rounds.db.Exec(`UPDATE rounds SET phase = 'voting', voting_due_at = ? WHERE id = ?`,
-		voteDue.UTC().Format(sqliteTime), e.round.ID)
-	require.NoError(t, err)
-
-	ballots := NewBallots(e.rounds.db)
-	return e, ballots, sub1, sub2
+	pat = e.player(t, e.club, "pat")
+	for i, p := range []domain.Player{e.sam, e.kit, pat} {
+		var err error
+		subs[i], err = e.subs.Create(ctx, e.club.ID, e.round.ID, p.ID, song(p.Name), t0)
+		require.NoError(t, err)
+	}
+	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, e.round.ID, t0))
+	return e, NewBallots(e.rounds.db), pat, subs
 }
 
 func TestBallotsCreateAndByVoter(t *testing.T) {
-	e, ballots, sub1, sub2 := newVotingRound(t)
+	e, ballots, _, subs := newVotingRound(t)
+	sub2, sub1 := subs[1], subs[2]
 	ctx := context.Background()
 
 	b := domain.Ballot{
@@ -63,15 +60,15 @@ func TestBallotsCreateAndByVoter(t *testing.T) {
 	require.Equal(t, sub2.ID, got.Guesses[0].SubmissionID)
 	require.Equal(t, e.kit.ID, got.Guesses[0].GuessedPlayerID)
 
-	// Voters set
-	voters, err := ballots.Voters(ctx, e.club.ID, e.round.ID)
+	// The checklist ticks sam only
+	list, err := e.rounds.Checklist(ctx, e.club.ID, e.round.ID)
 	require.NoError(t, err)
-	require.True(t, voters[e.sam.ID])
-	require.False(t, voters[e.kit.ID])
+	require.Equal(t, []CheckItem{{"kit", false}, {"pat", false}, {"sam", true}}, list)
 }
 
 func TestBallotsCreateRefusals(t *testing.T) {
-	e, ballots, sub1, sub2 := newVotingRound(t)
+	e, ballots, _, subs := newVotingRound(t)
+	sub2, sub1 := subs[1], subs[2]
 	ctx := context.Background()
 
 	b := domain.Ballot{
@@ -91,7 +88,6 @@ func TestBallotsCreateRefusals(t *testing.T) {
 	require.ErrorIs(t, ballots.Create(ctx, e.club.ID, b, past), ErrDeadlinePassed)
 
 	// Wrong phase
-	_, err := e.rounds.db.Exec(`UPDATE rounds SET phase = 'submitting' WHERE id = ?`, e.round.ID)
-	require.NoError(t, err)
+	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, e.round.ID, t0))
 	require.ErrorIs(t, ballots.Create(ctx, e.club.ID, b, t0), ErrWrongPhase)
 }

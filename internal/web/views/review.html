@@ -12,17 +12,15 @@
     <th>Overall Votes</th>
   </tr>
   {{range .Submissions}}
-  {{$favCount := index $.Data.Tallies.FavoriteVotes .ID}}
-  {{$bestCount := index $.Data.Tallies.BestFitVotes .ID}}
-  {{$overallCount := index $.Data.Tallies.OverallVotes .ID}}
+  {{$t := index $.Data.Tallies .ID}}
   <tr>
     <td>
       <strong>{{.Artist}} — {{.Title}}</strong>
-      {{if index $.Data.WinningSubs .ID}} <span class="tag">winner</span>{{end}}
+      {{if $t.Winner}} <span class="tag">winner</span>{{end}}
     </td>
-    <td>{{$favCount}}</td>
-    <td>{{$bestCount}}</td>
-    <td>{{$overallCount}}</td>
+    <td>{{$t.Favorite}}</td>
+    <td>{{$t.BestFit}}</td>
+    <td>{{$t.Overall}}</td>
   </tr>
   {{else}}
   <tr><td colspan="4" class="muted">No songs were submitted this round.</td></tr>
@@ -96,10 +94,7 @@
   <button>Publish Round</button>
 </form>
 {{else if eq .Round.Phase "closed"}}
-<p class="muted">This round is closed.</p>
-<form method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{.Round.Month}}/recompute">
-  <button>Recompute Scores</button>
-</form>
+<p class="muted">This round is closed. Changing a song key updates its scores straight away.</p>
 {{end}}
 
 {{end}}

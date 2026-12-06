@@ -16,8 +16,6 @@ const maxPlayerName = 50
 var (
 	ErrPlayerNameRequired = errors.New("player name is required")
 	ErrPlayerNameTooLong  = fmt.Errorf("player name must be at most %d characters", maxPlayerName)
-	ErrPlayerNameTaken    = errors.New("a player with that name already exists in this club")
-	ErrLastAdmin          = errors.New("a club must keep at least one active admin")
 )
 
 const playerCols = `id, club_id, name, active, is_admin, created_at`
@@ -40,10 +38,7 @@ func (s *Players) Create(ctx context.Context, clubID int64, name string, isAdmin
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO players (club_id, name, is_admin) VALUES (?, ?, ?)`, clubID, name, isAdmin)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: players.club_id, players.name") {
-			return domain.Player{}, ErrPlayerNameTaken
-		}
-		return domain.Player{}, fmt.Errorf("insert player: %w", err)
+		return domain.Player{}, ruleError(err, ErrNotFound)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
@@ -80,46 +75,21 @@ func (s *Players) List(ctx context.Context, clubID int64) ([]domain.Player, erro
 // SetActive retires or reinstates a player. It refuses to retire the last
 // active admin.
 func (s *Players) SetActive(ctx context.Context, clubID, id int64, active bool) error {
-	return s.mutate(ctx, clubID, id, func(p *domain.Player) { p.Active = active })
+	return s.set(ctx, clubID, id, "active", active)
 }
 
 // SetAdmin grants or revokes admin. It refuses to revoke the last active admin.
 func (s *Players) SetAdmin(ctx context.Context, clubID, id int64, admin bool) error {
-	return s.mutate(ctx, clubID, id, func(p *domain.Player) { p.IsAdmin = admin })
+	return s.set(ctx, clubID, id, "is_admin", admin)
 }
 
-func (s *Players) mutate(ctx context.Context, clubID, id int64, change func(*domain.Player)) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+func (s *Players) set(ctx context.Context, clubID, id int64, column string, value bool) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE players SET `+column+` = ? WHERE id = ? AND club_id = ?`, value, id, clubID)
 	if err != nil {
-		return err
+		return ruleError(err, nil)
 	}
-	defer tx.Rollback()
-
-	p, err := getPlayer(ctx, tx, clubID, id)
-	if err != nil {
-		return err
-	}
-	wasAdmin := p.Active && p.IsAdmin
-	change(&p)
-
-	if wasAdmin && !(p.Active && p.IsAdmin) {
-		var others int
-		if err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM players WHERE club_id = ? AND active = 1 AND is_admin = 1 AND id <> ?`,
-			clubID, id).Scan(&others); err != nil {
-			return err
-		}
-		if others == 0 {
-			return ErrLastAdmin
-		}
-	}
-
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE players SET active = ?, is_admin = ? WHERE id = ? AND club_id = ?`,
-		p.Active, p.IsAdmin, id, clubID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return notFoundIfUnchanged(res)
 }
 
 type queryRower interface {

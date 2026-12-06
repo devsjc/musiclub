@@ -2,92 +2,83 @@ package store
 
 import (
 	"context"
-	"time"
+	"database/sql"
 
 	"musiclub/internal/domain"
 )
 
-type Scores struct{ db queryer }
+// Scores reads the voting views. It covers rounds that aren't closed yet, so it
+// is only for the admin's review page; players see internal/stats.
+type Scores struct{ db *sql.DB }
 
-// PublishRound writes score events and closes the round in a single transaction.
-func (s *Rounds) Publish(ctx context.Context, clubID, roundID int64, events []domain.ScoreEvent, now time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+func NewScores(db *sql.DB) *Scores { return &Scores{db: db} }
 
-	// Ensure round belongs to club and is in review phase
-	var phase string
-	err = tx.QueryRowContext(ctx, `SELECT phase FROM rounds WHERE id = ? AND club_id = ?`, roundID, clubID).Scan(&phase)
-	if err != nil {
-		return err
-	}
-	if phase != string(domain.PhaseReview) {
-		return ErrWrongPhase
-	}
-
-	// Delete existing events (in case of recompute later, though this is initial publish)
-	_, err = tx.ExecContext(ctx, `DELETE FROM score_events WHERE round_id = ?`, roundID)
-	if err != nil {
-		return err
-	}
-
-	// Insert events
-	for _, e := range events {
-		_, err = tx.ExecContext(ctx,
-			`INSERT INTO score_events (round_id, player_id, kind, points, submission_id, ballot_id)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			roundID, e.PlayerID, e.Kind, e.Points, e.SubmissionID, e.BallotID)
-		if err != nil {
-			return err
-		}
-	}
-
-	// Close round
-	stamp := now.UTC().Format(sqliteTime)
-	_, err = tx.ExecContext(ctx,
-		`UPDATE rounds SET phase = 'closed', closed_at = ? WHERE id = ?`,
-		stamp, roundID)
-	if err != nil {
-		return err
-	}
-
-	return tx.Commit()
+// Tally is a song's votes.
+type Tally struct {
+	Favorite, BestFit int
+	Winner            bool // won either category
 }
 
-// Recompute writes score events for a closed round.
-func (s *Rounds) Recompute(ctx context.Context, clubID, roundID int64, events []domain.ScoreEvent) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+// Overall is the votes in both categories combined.
+func (t Tally) Overall() int { return t.Favorite + t.BestFit }
 
-	// Ensure round belongs to club and is closed
-	var phase string
-	err = tx.QueryRowContext(ctx, `SELECT phase FROM rounds WHERE id = ? AND club_id = ?`, roundID, clubID).Scan(&phase)
+// Tallies returns the votes for each of the round's songs, by submission ID.
+func (s *Scores) Tallies(ctx context.Context, clubID, roundID int64) (map[int64]Tally, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT s.id,
+		        COUNT(*) FILTER (WHERE v.category = 'favorite'),
+		        COUNT(*) FILTER (WHERE v.category = 'best_fit'),
+		        EXISTS (SELECT 1 FROM winners w WHERE w.round_id = s.round_id AND w.submission_id = s.id AND w.category <> 'overall')
+		   FROM submissions s LEFT JOIN votes v ON v.submission_id = s.id
+		  WHERE s.club_id = ? AND s.round_id = ?
+		  GROUP BY s.id`, clubID, roundID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if phase != string(domain.PhaseClosed) {
-		return ErrWrongPhase
-	}
+	defer rows.Close()
 
-	_, err = tx.ExecContext(ctx, `DELETE FROM score_events WHERE round_id = ?`, roundID)
-	if err != nil {
-		return err
-	}
-
-	for _, e := range events {
-		_, err = tx.ExecContext(ctx,
-			`INSERT INTO score_events (round_id, player_id, kind, points, submission_id, ballot_id)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			roundID, e.PlayerID, e.Kind, e.Points, e.SubmissionID, e.BallotID)
-		if err != nil {
-			return err
+	out := map[int64]Tally{}
+	for rows.Next() {
+		var id int64
+		var t Tally
+		if err := rows.Scan(&id, &t.Favorite, &t.BestFit, &t.Winner); err != nil {
+			return nil, err
 		}
+		out[id] = t
 	}
+	return out, rows.Err()
+}
 
-	return tx.Commit()
+// WinningComment is a voter's comment on a song in a category it won.
+type WinningComment struct {
+	BallotID     int64
+	SubmissionID int64
+	Category     domain.QuoteCategory
+	SongTitle    string
+	Comment      string
+}
+
+// WinningComments returns the comments that could become featured quotes.
+func (s *Scores) WinningComments(ctx context.Context, clubID, roundID int64) ([]WinningComment, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT v.ballot_id, v.submission_id, v.category, s.artist || ' — ' || s.title, v.comment
+		   FROM votes v
+		   JOIN winners w USING (round_id, category, submission_id)
+		   JOIN submissions s ON s.id = v.submission_id
+		  WHERE s.club_id = ? AND s.round_id = ? AND trim(v.comment) <> ''
+		  ORDER BY v.ballot_id, v.category DESC`, clubID, roundID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []WinningComment
+	for rows.Next() {
+		var c WinningComment
+		if err := rows.Scan(&c.BallotID, &c.SubmissionID, &c.Category, &c.SongTitle, &c.Comment); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }

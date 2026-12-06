@@ -75,7 +75,6 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/song-keys", s.adminRoute(s.handleAdminSongKeys))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/quotes", s.adminRoute(s.handleAdminQuotes))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/publish", s.adminRoute(s.handleAdminPublish))
-	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/recompute", s.adminRoute(s.handleAdminRecompute))
 	return s
 }
 

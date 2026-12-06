@@ -24,15 +24,14 @@ func votingClub(t *testing.T, e *env, slug string) (domain.Club, domain.Player, 
 	wantStatus(t, e.do("POST", page+"/submission", &kit, c, songValues("Beatles", "Song 2", "https://example.com/2")), http.StatusSeeOther)
 	wantStatus(t, e.do("POST", page+"/submission", &pat, c, songValues("Bowie", "Song 3", "https://example.com/3")), http.StatusSeeOther)
 
-	// Advance to voting
+	// Advance to voting, which shuffles the songs: list them first, in submission order.
 	round, err := e.rounds.ByMonth(context.Background(), c.ID, "2026-03")
+	require.NoError(t, err)
+	subs, err := e.submissions.List(context.Background(), c.ID, round.ID)
 	require.NoError(t, err)
 
 	voteDue := time.Now().AddDate(0, 0, 14).UTC().Format("2006-01-02 15:04:05")
 	_, err = e.db.Exec(`UPDATE rounds SET phase = 'voting', voting_due_at = ? WHERE id = ?`, voteDue, round.ID)
-	require.NoError(t, err)
-
-	subs, err := e.submissions.List(context.Background(), c.ID, round.ID)
 	require.NoError(t, err)
 
 	return c, sam, kit, pat, subs

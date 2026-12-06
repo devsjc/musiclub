@@ -4,19 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 
 	"musiclub/internal/domain"
 )
 
 var (
-	ErrRoundOpen     = errors.New("this club already has a round in progress")
-	ErrMonthTaken    = errors.New("this club already has a round for that month")
 	ErrNoPlayers     = errors.New("the club has no active players to pick a theme")
 	ErrNoOtherPicker = errors.New("there is no other active player who could pick the theme")
-	ErrWrongPhase    = errors.New("the round is not in the right phase for that")
 	ErrNotPicker     = errors.New("only the picker can set the theme")
 )
 
@@ -34,23 +29,13 @@ func NewRounds(db *sql.DB) *Rounds { return &Rounds{db: db} }
 
 // Create inserts a theme_pending round for the month, with a picker chosen
 // from the active players who haven't picked in the club's current cycle
-// (DESIGN.md §5.4). If everyone has picked, a new cycle starts. A club can
-// only have one round that isn't closed.
+// (DESIGN.md §5.4). If everyone has picked, a new cycle starts.
 func (s *Rounds) Create(ctx context.Context, clubID int64, month string, choose ChoosePicker) (domain.Round, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.Round{}, err
 	}
 	defer tx.Rollback()
-
-	var open int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM rounds WHERE club_id = ? AND phase <> 'closed'`, clubID).Scan(&open); err != nil {
-		return domain.Round{}, err
-	}
-	if open > 0 {
-		return domain.Round{}, ErrRoundOpen
-	}
 
 	cycle := 1
 	if err := tx.QueryRowContext(ctx,
@@ -71,22 +56,11 @@ func (s *Rounds) Create(ctx context.Context, clubID int64, month string, choose 
 		return domain.Round{}, ErrNoPlayers
 	}
 
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO rounds (club_id, month, cycle, picker_id) VALUES (?, ?, ?, ?)`,
-		clubID, month, cycle, choose(ids))
+	r, err := scanRound(tx.QueryRowContext(ctx,
+		`INSERT INTO rounds (club_id, month, cycle, picker_id) VALUES (?, ?, ?, ?) RETURNING `+roundCols,
+		clubID, month, cycle, choose(ids)))
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: rounds.club_id, rounds.month") {
-			return domain.Round{}, ErrMonthTaken
-		}
-		return domain.Round{}, fmt.Errorf("insert round: %w", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return domain.Round{}, err
-	}
-	r, err := getRound(ctx, tx, `club_id = ? AND id = ?`, clubID, id)
-	if err != nil {
-		return domain.Round{}, err
+		return domain.Round{}, ruleError(err, ErrNotFound)
 	}
 	return r, tx.Commit()
 }
@@ -125,14 +99,11 @@ func (s *Rounds) Reroll(ctx context.Context, clubID, roundID int64, choose Choos
 		return domain.Round{}, ErrNoOtherPicker
 	}
 
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE rounds SET picker_id = ?, cycle = ? WHERE id = ? AND club_id = ?`,
-		choose(ids), cycle, r.ID, clubID); err != nil {
-		return domain.Round{}, err
-	}
-	r, err = getRound(ctx, tx, `club_id = ? AND id = ?`, clubID, roundID)
+	r, err = scanRound(tx.QueryRowContext(ctx,
+		`UPDATE rounds SET picker_id = ?, cycle = ? WHERE id = ? AND club_id = ? RETURNING `+roundCols,
+		choose(ids), cycle, r.ID, clubID))
 	if err != nil {
-		return domain.Round{}, err
+		return domain.Round{}, ruleError(err, ErrNotFound)
 	}
 	return r, tx.Commit()
 }
@@ -163,6 +134,18 @@ func (s *Rounds) SetTheme(ctx context.Context, clubID, roundID, pickerID int64, 
 		return ErrWrongPhase
 	}
 	return ErrNotPicker
+}
+
+// wrongPhaseIfUnchanged explains a conditional update that matched no row: the
+// round either isn't the club's or isn't in the phase the update is for.
+func (s *Rounds) wrongPhaseIfUnchanged(ctx context.Context, res sql.Result, clubID, roundID int64) error {
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	if _, err := s.Get(ctx, clubID, roundID); err != nil {
+		return err
+	}
+	return ErrWrongPhase
 }
 
 // Get returns the round if it belongs to the club, otherwise ErrNotFound.

@@ -47,19 +47,12 @@ type PlayerPoints struct {
 
 type GuessStats struct {
 	OverallCorrectPct float64
-	ByGuesser         []GuesserStat
-	BySubmitter       []SubmitterStat // Guessability
+	ByGuesser         []GuessStat
+	BySubmitter       []GuessStat // Guessability
 }
 
-type GuesserStat struct {
-	PlayerID int64
-	Name     string
-	Correct  int
-	Total    int
-	Pct      float64
-}
-
-type SubmitterStat struct {
+// GuessStat is about the guesses a player made, or the guesses about their songs.
+type GuessStat struct {
 	PlayerID int64
 	Name     string
 	Correct  int

@@ -65,19 +65,13 @@ type songForm struct {
 	Saved                    bool // the viewer has a song in this round
 }
 
-// submitter is one line of the "who has submitted" checklist: a name and a tick, never the song.
-type submitter struct {
-	Name string
-	Done bool
-}
-
 // statusView is the polled "who has submitted / voted" checklist.
 type statusView struct {
 	ClubSlug string
 	Month    string
 	Phase    domain.Phase // the phase this checklist was rendered for
 	Heading  string
-	People   []submitter
+	People   []store.CheckItem // names and ticks, never songs
 }
 
 // ballotView holds the data for the voting phase form.
@@ -200,17 +194,16 @@ func (s *Server) renderRoundForm(w http.ResponseWriter, r *http.Request, status 
 // phase has none.
 func (s *Server) statusFor(ctx context.Context, round domain.Round) (*statusView, error) {
 	v := &statusView{ClubSlug: clubFrom(ctx).Slug, Month: round.Month, Phase: round.Phase}
-	var err error
 	switch round.Phase {
 	case domain.PhaseSubmitting:
 		v.Heading = "Who has submitted"
-		v.People, err = s.submitterList(ctx, round)
 	case domain.PhaseVoting:
 		v.Heading = "Who has voted"
-		v.People, err = s.voterList(ctx, round)
 	default:
 		return nil, nil
 	}
+	var err error
+	v.People, err = s.rounds.Checklist(ctx, round.ClubID, round.ID)
 	return v, err
 }
 
@@ -232,44 +225,6 @@ func (s *Server) handleRoundStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderFragment(w, r, http.StatusOK, "status", page{Data: status})
-}
-
-// voterList is every active player in the club, ticked if they have voted.
-func (s *Server) voterList(ctx context.Context, round domain.Round) ([]submitter, error) {
-	players, err := s.players.List(ctx, round.ClubID)
-	if err != nil {
-		return nil, err
-	}
-	done, err := s.ballots.Voters(ctx, round.ClubID, round.ID)
-	if err != nil {
-		return nil, err
-	}
-	var out []submitter
-	for _, p := range players {
-		if p.Active || done[p.ID] {
-			out = append(out, submitter{Name: p.Name, Done: done[p.ID]})
-		}
-	}
-	return out, nil
-}
-
-// submitterList is every active player in the club, ticked if they have submitted.
-func (s *Server) submitterList(ctx context.Context, round domain.Round) ([]submitter, error) {
-	players, err := s.players.List(ctx, round.ClubID)
-	if err != nil {
-		return nil, err
-	}
-	done, err := s.submissions.Submitters(ctx, round.ClubID, round.ID)
-	if err != nil {
-		return nil, err
-	}
-	var out []submitter
-	for _, p := range players {
-		if p.Active || done[p.ID] {
-			out = append(out, submitter{Name: p.Name, Done: done[p.ID]})
-		}
-	}
-	return out, nil
 }
 
 func (s *Server) handleSubmissionSearch(w http.ResponseWriter, r *http.Request) {
@@ -444,7 +399,7 @@ func (s *Server) handleBallot(w http.ResponseWriter, r *http.Request) {
 		s.renderRound(w, r, http.StatusConflict, round, err.Error())
 	default:
 		// For other validation errors, show them on the form
-		if errors.Is(err, rounds.ErrInvalidBallot) {
+		if errors.Is(err, store.ErrInvalidBallot) {
 			s.renderRound(w, r, http.StatusUnprocessableEntity, round, err.Error())
 		} else {
 			s.serverError(w, r, err)

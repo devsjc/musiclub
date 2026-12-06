@@ -43,10 +43,14 @@ func (e *roundsEnv) player(t *testing.T, c domain.Club, name string) domain.Play
 func first(ids []int64) int64 { return ids[0] }
 func last(ids []int64) int64  { return ids[len(ids)-1] }
 
+// closeRound takes a theme_pending round through every phase.
 func (e *roundsEnv) closeRound(t *testing.T, r domain.Round) {
 	t.Helper()
-	_, err := e.rounds.db.Exec(`UPDATE rounds SET phase = 'closed' WHERE id = ?`, r.ID)
-	require.NoError(t, err)
+	ctx, now := context.Background(), time.Now()
+	require.NoError(t, e.rounds.SetTheme(ctx, r.ClubID, r.ID, r.PickerID, "Rain", now))
+	require.NoError(t, e.rounds.ForceAdvance(ctx, r.ClubID, r.ID, now))
+	require.NoError(t, e.rounds.ForceAdvance(ctx, r.ClubID, r.ID, now))
+	require.NoError(t, e.rounds.Publish(ctx, r.ClubID, r.ID, now))
 }
 
 func TestRoundsCreate(t *testing.T) {

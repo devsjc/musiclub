@@ -85,8 +85,8 @@ func TestSetSongKey(t *testing.T) {
 	require.Equal(t, "merged_key", updated.SongKey)
 }
 
-func TestPublishAndRecompute(t *testing.T) {
-	s, club, r, _, _, _, subs := reviewRound(t)
+func TestPublish(t *testing.T) {
+	s, club, r, _, _, _, _ := reviewRound(t)
 	ctx := context.Background()
 
 	// Publish without quotes fails unless forced
@@ -101,9 +101,4 @@ func TestPublishAndRecompute(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, domain.PhaseClosed, closedRound.Phase)
 	require.NotNil(t, closedRound.ClosedAt)
-
-	// Recompute on closed round succeeds
-	require.NoError(t, s.Recompute(ctx, club.ID, r.ID))
-
-	_ = subs
 }

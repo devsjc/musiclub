@@ -1,6 +1,6 @@
-// Package rounds is the lifecycle service: it starts rounds, picks and
-// re-rolls the theme picker, takes the theme and the players' songs. Later
-// stages add the phase transitions that follow.
+// Package rounds is the lifecycle service: it parses and cleans what players and
+// admins send, and drives rounds from phase to phase. The rules themselves are
+// enforced by the database (internal/db/migrations).
 package rounds
 
 import (
@@ -32,10 +32,10 @@ type Service struct {
 	subs     *store.Submissions
 	ballots  *store.Ballots
 	quotes   *store.Quotes
+	scores   *store.Scores
 	resolver *linkresolver.Resolver
 	now      func() time.Time
 	intn     func(n int) int
-	shuffle  func(n int, swap func(i, j int))
 }
 
 func New(db *sql.DB, resolver *linkresolver.Resolver) *Service {
@@ -44,10 +44,10 @@ func New(db *sql.DB, resolver *linkresolver.Resolver) *Service {
 		subs:     store.NewSubmissions(db),
 		ballots:  store.NewBallots(db),
 		quotes:   store.NewQuotes(db),
+		scores:   store.NewScores(db),
 		resolver: resolver,
 		now:      time.Now,
 		intn:     rand.IntN,
-		shuffle:  rand.Shuffle,
 	}
 }
 
@@ -83,11 +83,11 @@ func (s *Service) choose(ids []int64) int64 { return ids[s.intn(len(ids))] }
 // Tick advances any rounds that have met their phase transition conditions
 // (DESIGN.md §4). It is idempotent and safe to run concurrently.
 func (s *Service) Tick(ctx context.Context, now time.Time) error {
-	return s.rounds.AdvancePhases(ctx, now, s.shuffle)
+	return s.rounds.AdvancePhases(ctx, now)
 }
 
 // AdvanceRound lets an admin immediately advance a round's phase
 // (submitting -> voting or voting -> review).
 func (s *Service) AdvanceRound(ctx context.Context, clubID, roundID int64) error {
-	return s.rounds.ForceAdvance(ctx, clubID, roundID, s.now(), s.shuffle)
+	return s.rounds.ForceAdvance(ctx, clubID, roundID, s.now())
 }

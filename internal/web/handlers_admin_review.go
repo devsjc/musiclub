@@ -60,7 +60,7 @@ func (s *Server) handleAdminSongKeys(w http.ResponseWriter, r *http.Request) {
 
 	err = s.roundSvc.SetSongKey(ctx, club.ID, round.ID, subID, key)
 	if err != nil {
-		s.renderReview(w, r, http.StatusUnprocessableEntity, err.Error())
+		s.reviewError(w, r, err)
 		return
 	}
 
@@ -84,7 +84,7 @@ func (s *Server) handleAdminQuotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.roundSvc.DeleteFeaturedQuote(ctx, club.ID, round.ID, quoteID); err != nil {
-			s.serverError(w, r, err)
+			s.reviewError(w, r, err)
 			return
 		}
 	} else {
@@ -101,7 +101,7 @@ func (s *Server) handleAdminQuotes(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := s.roundSvc.AddFeaturedQuote(ctx, club.ID, round.ID, subID, cat, ballotID, quote); err != nil {
-			s.renderReview(w, r, http.StatusUnprocessableEntity, err.Error())
+			s.reviewError(w, r, err)
 			return
 		}
 	}
@@ -132,20 +132,17 @@ func (s *Server) handleAdminPublish(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handleAdminRecompute(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	club := clubFrom(ctx)
-	month := r.PathValue("month")
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
+// reviewError shows why an edit on the review page was refused.
+func (s *Server) reviewError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, store.ErrWrongPhase):
+		s.renderReview(w, r, http.StatusConflict, err.Error())
+	case errors.Is(err, store.ErrNotFound),
+		errors.Is(err, store.ErrNotAWinner),
+		errors.Is(err, rounds.ErrSongKeyRequired),
+		errors.Is(err, rounds.ErrQuoteRequired):
+		s.renderReview(w, r, http.StatusUnprocessableEntity, err.Error())
+	default:
+		s.serverError(w, r, err)
 	}
-
-	err := s.roundSvc.Recompute(ctx, club.ID, round.ID)
-	if err != nil {
-		s.renderReview(w, r, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	http.Redirect(w, r, "/c/"+club.Slug+"/rounds/"+month+"/results", http.StatusSeeOther)
 }
