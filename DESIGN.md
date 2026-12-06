@@ -144,7 +144,8 @@ musiclub/
 │   │   └── migrations/
 │   │       ├── 0001_tables.sql    # tables and constraints
 │   │       ├── 0002_views.sql     # scoring and statistics
-│   │       └── 0003_triggers.sql  # state machine and phase-dependent rules
+│   │       ├── 0003_triggers.sql  # state machine and phase-dependent rules
+│   │       └── 0004_media.sql     # rules for downloaded audio
 │   ├── domain/                # plain structs + enums (Club, Round, Submission, Ballot...)
 │   ├── store/                 # all SQL lives here; one file per aggregate
 │   │   ├── clubs.go
@@ -154,10 +155,12 @@ musiclub/
 │   │   ├── submissions.go
 │   │   ├── ballots.go
 │   │   ├── link_cache.go
+│   │   ├── media.go
 │   │   ├── quotes.go
 │   │   └── scores.go
 │   ├── songkey/               # PURE: normalise artist/title/URL into a duplicate-detection key
 │   ├── linkresolver/          # Provider interface, YouTube Music client, cache, URL validation
+│   ├── media/                 # optional: runs yt-dlp for queued songs, unlinks removed files
 │   ├── rounds/                # lifecycle service: kickoff, picker, advance phases, publish
 │   ├── stats/                 # read-side queries for monthly + cumulative views
 │   ├── web/
@@ -260,6 +263,14 @@ With no headers configured, the flow below collapses to the manual URL box.
 
 **Caching and rate limiting.** Provider responses are cached in `link_cache` keyed by `("ytmusic", normalised "artist|title")` with a TTL (default 7 days). A process-wide semaphore caps concurrent outbound calls. At ~10 players a month this is more than enough.
 
+### 5.6 Audio Downloads (`internal/media`)
+
+Optional, and off unless `DOWNLOADS_ENABLED` is set. Songs can always be heard from the link the player submitted; downloading lets them be played in the app. The database holds all the rules (§6.1). `internal/media` is one worker loop that runs `yt-dlp` for the next queued song and unlinks the files in `media_trash`.
+
+- **Only single tracks from YouTube, SoundCloud or Bandcamp are fetched,** from URLs rebuilt from validated parts. Players can paste any link, including one that points into the private network, so everything else is marked `skipped`.
+- `yt-dlp` runs without a shell, with a scrubbed environment, a timeout, and size and length limits. It needs `ffmpeg`, and a JavaScript runtime for some YouTube videos.
+- Songs are queued whether or not downloads are on, so turning them on picks up the open round and past favourites.
+
 ## 6. Database Schema
 
 The schema is the authority on the rules. It is in `internal/db/migrations`, and is not repeated here:
@@ -269,6 +280,7 @@ The schema is the authority on the rules. It is in `internal/db/migrations`, and
 | `0001_tables.sql` | Tables, with every rule a constraint can express |
 | `0002_views.sql` | Scoring and statistics, all derived (§7) |
 | `0003_triggers.sql` | The round state machine, and rules that depend on the phase or on other rows |
+| `0004_media.sql` | Downloaded audio: what is queued, retried, played, kept and deleted (§5.6) |
 
 **Why `club_id` and `round_id` are repeated:** submissions and ballots carry their `club_id`, and guesses their `round_id`, as part of composite foreign keys. That way a song, vote or guess can only refer to players and songs from its own club and round, and the copies can't disagree.
 
@@ -294,6 +306,9 @@ The schema is the authority on the rules. It is in `internal/db/migrations`, and
 | Quotes only in `review`, only for a song in a category it won | Trigger |
 | Song keys change only in `review` or `closed` | Trigger |
 | A club keeps an active admin | Trigger |
+| Every song is queued for download; failures are retried after 2m, 30m, 6h, then daily | Triggers |
+| A closed round keeps only its favourites' audio; a deleted row's file is listed for removal | Triggers |
+| Audio plays only while a round is voting: its own songs, or a final's finalists | `playable` view |
 | **Full assignment:** a guess for every song but the voter's own | Trigger on the `cast_ballots` view, which takes a whole ballot at once |
 | Link validation (§5.5), song keys (§5.3) | `linkresolver`, `songkey` |
 
@@ -489,6 +504,9 @@ Distroless has no shell or `curl`; use `musiclub healthcheck` (a tiny subcommand
 | `TIMEZONE` | `Europe/London` | Deadlines are interpreted in this zone |
 | `YTMUSIC_HEADERS_JSON` | (unset) | Enables YouTube Music link matching: the contents of `ytmusic_headers.json` (§5.5). Secret. |
 | `LINK_CACHE_TTL` | `168h` | How long provider search responses are cached |
+| `DOWNLOADS_ENABLED` | `false` | Download submitted songs for playback (§5.6) |
+| `AUDIO_DIR` | `audio` next to `DB_PATH` | Where downloaded audio is stored |
+| `YTDLP_PATH`, `FFMPEG_PATH` | `yt-dlp`, `ffmpeg` | The programs downloads run. The current image has neither. |
 
 Link matching is enabled only when the headers are present, and the container needs outbound HTTPS for it. Pass keys via env vars or Docker secrets, never bake them into the image.
 
@@ -497,6 +515,8 @@ Window lengths (`submission_days`, `voting_days`) live on the `clubs` row, so ea
 ### Backups
 
 The whole state is one file. Simplest: a host cron running `sqlite3 club.db ".backup /backups/club-$(date +%F).db"`, or Litestream later for continuous replication.
+
+With downloads on, back up `AUDIO_DIR` too: the kept favourites are not in the database.
 
 ## 13. Assumptions to Confirm
 

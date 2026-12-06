@@ -19,12 +19,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"musiclub/internal/config"
 	"musiclub/internal/db"
 	"musiclub/internal/linkresolver"
+	"musiclub/internal/media"
 	"musiclub/internal/scheduler"
 	"musiclub/internal/store"
 	"musiclub/internal/web"
@@ -89,7 +91,7 @@ func serve(cfg config.Config) error {
 		}
 		provider = linkresolver.NewYTMusicProvider()
 	} else {
-		slog.Info("YTMUSIC_HEADERS_JSON not set; link matching is off")
+		slog.Info("YTMUSIC_HEADERS_JSON not set; link matching is disabled")
 	}
 	resolver := linkresolver.NewResolver(store.NewLinkCache(database), cfg.LinkCacheTTL, provider)
 
@@ -102,10 +104,46 @@ func serve(cfg config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Bind the port first, so a second instance fails here rather than after it
+	// has cleared the first one's download temp files.
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+
+	// The worker is stopped and waited for on every way out of serve, before the
+	// deferred database.Close above runs: it must not write to a closed database,
+	// and its yt-dlp child must not outlive us.
+	var worker sync.WaitGroup
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	defer func() { stopWorker(); worker.Wait() }()
+
+	// Audio downloads are optional: players can always listen from the link they
+	// submitted. When enabled, problems with the setup stop startup instead of
+	// leaving an app that looks healthy but never downloads.
+	if cfg.DownloadsEnabled {
+		yt, err := media.NewYTDLP(cfg.YTDLPPath, cfg.FFmpegPath)
+		if err != nil {
+			return err
+		}
+		if err := yt.Check(ctx); err != nil {
+			return err
+		}
+		if err := media.Prepare(cfg.AudioDir); err != nil {
+			return err
+		}
+		w := media.NewWorker(store.NewMedia(database), yt, cfg.AudioDir)
+		worker.Go(func() { w.Run(workerCtx) })
+		slog.Info("audio download worker started", "dir", cfg.AudioDir)
+	} else {
+		slog.Info("DOWNLOADS_ENABLED not set; audio downloads are disabled")
+	}
+
 	go scheduler.Run(ctx, store.NewRounds(database), 10*time.Minute)
 
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	slog.Info("listening", "addr", srv.Addr, "db", cfg.DBPath)
 
 	select {
