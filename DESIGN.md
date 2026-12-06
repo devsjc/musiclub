@@ -55,6 +55,12 @@ Every submission must carry a listening link. The server suggests matches for th
 
 Guesses do **not** earn points; they feed statistics only.
 
+**Seasons**
+- A **season** is one round per player, each picking a theme once, plus a final round: the **best of the best**.
+- Every active player must pick before the final, including anyone who joins mid-season. Retired players don't hold it up.
+- The final is between the favourite-vote winners of the season's rounds (ties included). Each player casts one vote, not for their own song. There is no theme, submitting or guessing, and it earns no points. Tied winners are joint songs of the season.
+- Publishing the final ends the season. The next starts at once, with scores from zero; past seasons stay viewable.
+
 **Tracked each month and cumulatively**
 - Winner(s) of **Best Song** (most favourite votes), **Best Theme Fit** (most best-fit votes) and **Overall** (most votes combined across both categories).
 - Correct-guess percentage, plus who is easiest and hardest to guess.
@@ -74,7 +80,7 @@ A **Round** belongs to one club and moves through a linear state machine:
 
 | Phase | Who acts | What happens |
 |---|---|---|
-| `theme_pending` | Admin, then picker | Admin starts the round; a picker is chosen at random (§5.4). The picker sets the theme. |
+| `theme_pending` | Admin, then picker | Admin starts the round; a picker is chosen at random (§5.4). The picker sets the theme, or an admin does it for them. |
 | `submitting` | Everyone | ~2 weeks. One song per player. Submitting is two steps: enter artist + title, then confirm a suggested link match or paste a URL (§5.5). Players can see who has submitted, not what. |
 | `voting` | Everyone | Remaining ~2 weeks. Anonymous, shuffled list. Each player fills in one ballot. |
 | `review` | Admin only | Voting is over. Admin sees tallies, fixes any wrongly detected duplicates, and picks favourite quotes for the winning songs. Players see "results coming soon". |
@@ -84,10 +90,12 @@ A club has at most one round that isn't `closed` at a time; starting another is 
 
 Transitions:
 - Admin starts round → `theme_pending` (round row created, picker chosen).
-- Picker submits theme → `submitting` (deadline = now + `submission_days`).
+- Picker or admin submits theme → `submitting` (deadline = now + `submission_days`).
 - Submission deadline passes **or** all active players have submitted → `voting` (deadline = now + `voting_days`).
 - Voting deadline passes **or** all active players have voted → `review`.
 - Admin publishes → `closed`.
+
+A season's final skips the first two: it starts at `voting`. Publishing it closes the season and opens the next.
 
 The database enforces this: a trigger refuses any other change of phase, and `CHECK` constraints tie each phase to the data it needs (§6).
 
@@ -183,11 +191,9 @@ Trendsetter points depend on knowing two submissions are "the same song", so thi
 
 ### 5.4 Theme-Picker Selection
 
-"Randomly selected" should still be fair, so each club rotates through a **cycle**: pick uniformly at random among active players who haven't picked in the current cycle. When everyone has picked, a new cycle starts.
+"Randomly selected" should still be fair, so everyone picks once per season: starting a round picks uniformly at random (in Go) from the `still_to_pick` view, the active players who haven't picked this season. When it is empty, starting a round starts the season's final instead.
 
-- `rounds.picker_id` and `rounds.cycle` record who picked and in which cycle.
-- Selection query (per club): active players whose id is not in `SELECT picker_id FROM rounds WHERE club_id = :club AND cycle = :current`; choose with `math/rand` in Go.
-- Runs when the admin kicks off a round. The admin can **re-roll** the picker while the round is still `theme_pending` (e.g. someone is on holiday).
+The picker never changes. If they're unavailable, an admin sets the theme for them, and it still counts as their pick.
 
 ### 5.5 Link Matching (`internal/linkresolver`)
 
@@ -272,7 +278,10 @@ The schema is the authority on the rules. It is in `internal/db/migrations`, and
 |---|---|
 | Phases go forward one step at a time | Trigger |
 | Each phase has the theme and dates it needs | `CHECK` |
-| One open round per club; one per month; nobody picks twice in a cycle | Unique indexes |
+| One open round per club; one per month; nobody picks twice in a season; one final and one open season | Unique indexes |
+| The final waits for every active player to pick; closing it ends the season and opens the next | Triggers |
+| A round's picker, season and kind never change | Trigger |
+| Final votes: while voting, from active players, for a finalist that isn't their own, once | Trigger, `UNIQUE` |
 | One song and one ballot per player per round | `UNIQUE` |
 | Songs only in `submitting`, ballots only in `voting`, before the deadline, from active players | Triggers |
 | Favourite and best fit are different songs | `CHECK` |
@@ -297,10 +306,11 @@ Scores are never stored: the `score_events` view derives them from ballots and s
 | View | Holds |
 |---|---|
 | `votes` | Each ballot as two rows, one per category |
-| `winners` | The most-voted song(s) per round in `favorite`, `best_fit` and `overall`. Ties share; no votes, no winner |
-| `score_events` | **The scoring rules:** `*_vote`, `*_winner` (`overall_winner` is worth 0) and `trendsetter` |
+| `winners` | The most-voted song(s) per round in `favorite`, `best_fit` and `overall`, and in `season` for a final. Ties share; no votes, no winner |
+| `finalists`, `still_to_pick` | The songs in a season's final; who has yet to pick a theme |
+| `score_events` | **The scoring rules:** `*_vote`, `*_winner` (`overall_winner` and `season_winner` are worth 0) and `trendsetter` |
 | `guess_results` | Every guess and whether it was right |
-| `player_totals` | Each player's all-time points and honours |
+| `player_totals` | Each player's points and honours per season |
 | `checklist` | Who has submitted or voted in the current phase |
 
 `votes` and `winners` include rounds that aren't closed, for the admin's review page. Player-facing code must not read them before a round closes.
@@ -320,19 +330,18 @@ Everything club-specific lives under `/c/{club}`. Full-page routes render comple
 | POST | `/c/{club}/whoami` | Set the player cookie |
 | GET | `/c/{club}/rounds` | All rounds with themes and winners |
 | GET | `/c/{club}/rounds/{month}` | Round page; content depends on phase (§8.2) |
-| POST | `/c/{club}/rounds/{month}/theme` | Picker sets theme (`theme_pending`) |
+| POST | `/c/{club}/rounds/{month}/theme` | Picker or admin sets theme (`theme_pending`) |
 | POST | `/c/{club}/rounds/{month}/submission/search` | Fragment: candidate link matches for the typed artist + title (§5.5) |
 | GET | `/c/{club}/rounds/{month}/submission/manual-url` | Fragment: the "paste my own URL" input |
 | POST | `/c/{club}/rounds/{month}/submission` | Create/update the current player's song (matched candidate or manual URL) |
 | GET | `/c/{club}/rounds/{month}/vote` | Ballot form (`voting`) |
-| POST | `/c/{club}/rounds/{month}/ballot` | Save ballot + guesses |
+| POST | `/c/{club}/rounds/{month}/ballot` | Save ballot + guesses, or the vote in a final |
 | GET | `/c/{club}/rounds/{month}/results` | Results (`closed` only; 404/redirect otherwise) |
-| GET | `/c/{club}/stats` | Cumulative leaderboard and stats |
+| GET | `/c/{club}/stats` | Leaderboard and stats for the open season, `?season=N` or `?season=all` |
 | GET | `/c/{club}/stats/players/{id}` | Per-player drill-down |
 | GET | `/c/{club}/admin` | Admin dashboard: players, current round |
 | POST | `/c/{club}/admin/players` | Add / deactivate players, toggle admin |
 | POST | `/c/{club}/admin/rounds` | **Kick off a round** (month; picker chosen randomly) |
-| POST | `/c/{club}/admin/rounds/{month}/reroll` | Re-roll picker (`theme_pending` only) |
 | GET | `/c/{club}/admin/rounds/{month}/review` | Review page: tallies, duplicates, candidate quotes |
 | POST | `/c/{club}/admin/rounds/{month}/submissions/{id}/delete` | Delete a submission (e.g. if a player chose the wrong song) |
 | POST | `/c/{club}/admin/rounds/{month}/song-keys` | Edit a submission's `song_key` (merge/split duplicates) |
@@ -394,10 +403,10 @@ GROUP BY s.player_id
 ORDER BY pct DESC;
 ```
 
-### 9.2 Cumulative (per club)
+### 9.2 Cumulative (per season, or all time)
 
-- **Leaderboard:** total points, rounds played, average per round (`score_events` grouped by player).
-- **Honours:** number of times each player has won Best Song, Best Theme Fit and Overall; trendsetter total.
+- **Leaderboard:** total points, rounds played, average per round (`player_totals`).
+- **Honours:** number of times each player has won Best Song, Best Theme Fit, Overall and song of the season; trendsetter total.
 - **Guessing:** same three guess stats as monthly, aggregated over all closed rounds. Because the number of players varies per round, also show the chance baseline for context (a random full assignment is correct about 1 in *n−1* of the time).
 - **Guess matrix:** "how often does *A* correctly guess *B*'s songs" as a plain HTML table (heatmap by CSS).
 - **Points over time:** inline server-rendered SVG, no JS chart library.
@@ -409,8 +418,7 @@ ORDER BY pct DESC;
 ```go
 type Service interface {
     // Admin
-    StartRound(ctx, clubID, month string) (Round, error)   // creates row, picks picker
-    RerollPicker(ctx, roundID) error                       // theme_pending only
+    StartRound(ctx, clubID, month string) (Round, error)   // picks a picker, or starts the final
     SetSongKey(ctx, roundID, submissionID, key string) error // review only
     SetQuotes(ctx, roundID, []QuoteInput) error            // review only; validates winners
     Publish(ctx, roundID) error                            // review -> closed
@@ -439,7 +447,9 @@ type Service interface {
 - **Trendsetter ties on timestamp:** earliest `submitted_at`, then lowest `id`.
 - **Three+ identical songs:** the first submitter gets one point per *other* entry (so 2 points for 3 total).
 - **Players joining/leaving:** `active` flag plus deriving a round's participants from its submissions and ballots rather than the live player list, so history is stable.
-- **Picker unavailable:** admin re-rolls. If they never set a theme, admin can re-roll or delete the empty round.
+- **Picker unavailable:** an admin sets the theme for them.
+- **No favourites all season:** the final has nothing to vote on, so it goes straight to review; publishing it still ends the season.
+- **One player owns every finalist:** they can't vote, and the final doesn't wait for them.
 - **Admin edits `song_key` after publish:** scores update straight away.
 - **No provider configured, API down, or quota exhausted:** the form shows only the manual URL input; submitting always works.
 - **No good match:** the player chooses "none of these" and pastes a URL.

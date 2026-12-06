@@ -23,6 +23,7 @@ type adminSubmission struct {
 
 type adminView struct {
 	Players      []domain.Player
+	Season       store.SeasonProgress
 	Round        *roundView // the round in progress, if any
 	Submissions  []adminSubmission
 	DefaultMonth string // pre-filled in the "start a round" form
@@ -38,6 +39,10 @@ func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, status int,
 	}
 	view := adminView{Players: players, DefaultMonth: time.Now().In(s.loc).Format("2006-01")}
 
+	if view.Season, err = s.rounds.Season(ctx, club.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	round, err := s.rounds.Current(ctx, club.ID)
 	switch {
 	case err == nil:
@@ -70,7 +75,7 @@ func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, status int,
 	s.render(w, r, status, "admin", page{Title: "Admin", Error: msg, Data: view})
 }
 
-// handleAdminStartRound kicks off the round for a month; a picker is chosen at random.
+// handleAdminStartRound kicks off the round for a month: one with a random picker, or the season's final.
 func (s *Server) handleAdminStartRound(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	_, err := s.roundSvc.StartRound(ctx, clubFrom(ctx).ID, strings.TrimSpace(r.FormValue("month")))
@@ -81,26 +86,6 @@ func (s *Server) handleAdminStartRound(w http.ResponseWriter, r *http.Request) {
 		errors.Is(err, store.ErrMonthTaken),
 		errors.Is(err, store.ErrRoundOpen),
 		errors.Is(err, store.ErrNoPlayers):
-		s.renderAdmin(w, r, http.StatusUnprocessableEntity, err.Error())
-	default:
-		s.serverError(w, r, err)
-	}
-}
-
-// handleAdminReroll picks a different theme picker while the theme is still pending.
-func (s *Server) handleAdminReroll(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
-	_, err := s.roundSvc.RerollPicker(ctx, round.ClubID, round.ID)
-	switch {
-	case err == nil:
-		http.Redirect(w, r, clubPath(ctx, "/admin"), http.StatusSeeOther)
-	case errors.Is(err, store.ErrWrongPhase):
-		s.renderAdmin(w, r, http.StatusConflict, "The theme has already been set, so the picker can't be re-rolled.")
-	case errors.Is(err, store.ErrNoOtherPicker):
 		s.renderAdmin(w, r, http.StatusUnprocessableEntity, err.Error())
 	default:
 		s.serverError(w, r, err)

@@ -1,12 +1,12 @@
 {{define "content"}}
 <nav class="breadcrumbs">
-  <a href="/c/{{.Club.Slug}}/stats">← All-Time Stats</a>
+  <a href="/c/{{.Club.Slug}}/stats">← Stats</a>
 </nav>
 
 {{with .Data.Profile}}
 <h1>Stats: {{.Player.Name}}</h1>
 
-<h2>Overview</h2>
+<h2>All time</h2>
 <p>
   <strong>Total Points:</strong> {{.TotalPoints}}<br>
   <strong>Rounds Played:</strong> {{.RoundsPlayed}}
@@ -17,6 +17,7 @@
   <tr><th>Best Song Wins</th><td>{{.Honours.FavoriteWins}}</td></tr>
   <tr><th>Best Fit Wins</th><td>{{.Honours.BestFitWins}}</td></tr>
   <tr><th>Overall Wins</th><td>{{.Honours.OverallWins}}</td></tr>
+  <tr><th>Songs of the Season</th><td>{{.Honours.SeasonWins}}</td></tr>
   <tr><th>Trendsetter Points</th><td>{{.Honours.Trendsetter}}</td></tr>
 </table>
 

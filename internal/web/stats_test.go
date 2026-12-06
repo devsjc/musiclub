@@ -69,7 +69,7 @@ func TestClubStatsPage(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 
-	require.Contains(t, body, "All-Time Stats")
+	require.Contains(t, body, "Season 1 Stats")
 	require.Contains(t, body, "Leaderboard")
 	require.Contains(t, body, "Honours")
 	require.Contains(t, body, "Guess Matrix")

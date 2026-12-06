@@ -2,8 +2,9 @@
 -- are codes that store.ruleError (internal/store/errors.go) turns into Go errors.
 
 -- theme_pending -> submitting -> voting -> review -> closed, one step at a time.
+-- A final starts at voting.
 CREATE TRIGGER rounds_start BEFORE INSERT ON rounds
-WHEN NEW.phase <> 'theme_pending'
+WHEN NEW.phase <> iif(NEW.is_final, 'voting', 'theme_pending')
 BEGIN SELECT RAISE(ABORT, 'wrong_phase'); END;
 
 CREATE TRIGGER rounds_transition BEFORE UPDATE OF phase ON rounds
@@ -14,9 +15,36 @@ WHEN OLD.phase <> NEW.phase AND (OLD.phase, NEW.phase) NOT IN (VALUES
     ('review',        'closed'))
 BEGIN SELECT RAISE(ABORT, 'wrong_phase'); END;
 
-CREATE TRIGGER rounds_picker BEFORE UPDATE OF picker_id, cycle ON rounds
-WHEN OLD.phase <> 'theme_pending'
+-- What a round is, and who picks its theme, never changes.
+CREATE TRIGGER rounds_fixed BEFORE UPDATE OF club_id, season_id, is_final, picker_id ON rounds
 BEGIN SELECT RAISE(ABORT, 'wrong_phase'); END;
+
+-- Seasons: each club starts with one. A final needs every active player to have
+-- picked a theme. Closing the final closes the season and opens the next.
+CREATE TRIGGER clubs_first_season AFTER INSERT ON clubs
+BEGIN INSERT INTO seasons (club_id) VALUES (NEW.id); END;
+
+CREATE TRIGGER rounds_season BEFORE INSERT ON rounds
+BEGIN
+    SELECT RAISE(ABORT, 'wrong_phase')     FROM seasons WHERE id = NEW.season_id AND closed_at IS NOT NULL;
+    SELECT RAISE(ABORT, 'inactive_player') FROM players WHERE id = NEW.picker_id AND NOT active;
+    SELECT RAISE(ABORT, 'season_incomplete')
+     WHERE NEW.is_final
+       AND (EXISTS (SELECT 1 FROM still_to_pick WHERE season_id = NEW.season_id)
+            OR NOT EXISTS (SELECT 1 FROM rounds WHERE season_id = NEW.season_id));
+END;
+
+CREATE TRIGGER seasons_close BEFORE UPDATE ON seasons
+WHEN OLD.closed_at IS NOT NULL
+  OR NOT EXISTS (SELECT 1 FROM rounds WHERE season_id = OLD.id AND is_final AND phase = 'closed')
+BEGIN SELECT RAISE(ABORT, 'wrong_phase'); END;
+
+CREATE TRIGGER rounds_final_closed AFTER UPDATE OF phase ON rounds
+WHEN NEW.is_final AND OLD.phase <> 'closed' AND NEW.phase = 'closed'
+BEGIN
+    UPDATE seasons SET closed_at = NEW.closed_at WHERE id = NEW.season_id;
+    INSERT INTO seasons (club_id, number) SELECT club_id, number + 1 FROM seasons WHERE id = NEW.season_id;
+END;
 
 -- Opening voting shuffles the songs, so their order doesn't give away who sent them.
 CREATE TRIGGER rounds_shuffle AFTER UPDATE OF phase ON rounds
@@ -57,6 +85,17 @@ BEGIN
     SELECT RAISE(ABORT, 'inactive_player') FROM players WHERE id = NEW.voter_id AND NOT active;
     SELECT RAISE(ABORT, 'own_song')        FROM submissions
      WHERE id IN (NEW.favorite_submission_id, NEW.best_fit_submission_id) AND player_id = NEW.voter_id;
+END;
+
+-- The vote in a final: as for ballots, and only for songs in it.
+CREATE TRIGGER final_votes_insert BEFORE INSERT ON final_votes
+BEGIN
+    SELECT RAISE(ABORT, 'wrong_phase')     FROM rounds  WHERE id = NEW.round_id AND NOT (is_final AND phase = 'voting');
+    SELECT RAISE(ABORT, 'deadline_passed') FROM rounds  WHERE id = NEW.round_id AND voting_due_at <= NEW.submitted_at;
+    SELECT RAISE(ABORT, 'inactive_player') FROM players WHERE id = NEW.voter_id AND NOT active;
+    SELECT RAISE(ABORT, 'not_a_finalist')
+     WHERE NOT EXISTS (SELECT 1 FROM finalists WHERE round_id = NEW.round_id AND submission_id = NEW.submission_id);
+    SELECT RAISE(ABORT, 'own_song')        FROM submissions WHERE id = NEW.submission_id AND player_id = NEW.voter_id;
 END;
 
 -- Nobody guesses their own song, or guesses themselves.

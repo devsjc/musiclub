@@ -67,7 +67,7 @@ type PlayerMatrixHeader struct {
 
 type ClubStats struct {
 	ClubID        int64
-	ClosedRounds  int // published rounds; 0 means there is nothing to show yet
+	ClosedRounds  int // published rounds in scope; 0 means there is nothing to show yet
 	Leaderboard   []LeaderboardRow
 	Honours       []HonourRow
 	GuessStats    GuessStats
@@ -89,6 +89,7 @@ type HonourRow struct {
 	FavoriteWins int
 	BestFitWins  int
 	OverallWins  int
+	SeasonWins   int // songs of the season
 	Trendsetter  int
 }
 
@@ -105,4 +106,11 @@ type PlayerSongReveal struct {
 	Title  string
 	Artist string
 	URL    string
+}
+
+type Season struct {
+	ID         int64
+	Number     int
+	Closed     bool
+	FinalMonth string // month of its final, once that is published
 }

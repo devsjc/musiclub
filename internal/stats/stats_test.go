@@ -146,7 +146,7 @@ func TestClubStats(t *testing.T) {
 	_, err = svc.SubmitSong(ctx, club.ID, open.ID, pat.ID, rounds.Song{Artist: "Nina", Title: "Song 4", URL: "https://example.com/4"})
 	require.NoError(t, err)
 
-	cs, err := statsStore.ClubStats(ctx, club.ID)
+	cs, err := statsStore.ClubStats(ctx, club.ID, 0)
 	require.NoError(t, err)
 
 	require.Equal(t, club.ID, cs.ClubID)

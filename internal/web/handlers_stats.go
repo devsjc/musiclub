@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"musiclub/internal/domain"
+	"musiclub/internal/stats"
 )
 
 func (s *Server) handleRoundResults(w http.ResponseWriter, r *http.Request) {
@@ -19,6 +20,19 @@ func (s *Server) handleRoundResults(w http.ResponseWriter, r *http.Request) {
 	}
 	if rnd.Phase != domain.PhaseClosed {
 		http.Redirect(w, r, "/c/"+club.Slug+"/rounds/"+month, http.StatusSeeOther)
+		return
+	}
+
+	if rnd.IsFinal {
+		finalists, err := s.finals.List(ctx, club.ID, rnd.ID)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusOK, "final_results", page{
+			Title: "Results - " + rnd.Month,
+			Data:  map[string]any{"Round": rnd, "Finalists": finalists},
+		})
 		return
 	}
 
@@ -37,11 +51,29 @@ func (s *Server) handleRoundResults(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleClubStats shows one season, ?season=N (the open one by default), or ?season=all.
 func (s *Server) handleClubStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	club := clubFrom(ctx)
 
-	cs, err := s.stats.ClubStats(ctx, club.ID)
+	seasons, err := s.stats.Seasons(ctx, club.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	var season stats.Season // zero for all of them
+	if want := r.FormValue("season"); want != "all" {
+		for _, n := range seasons {
+			if want == strconv.Itoa(n.Number) || want == "" && !n.Closed {
+				season = n
+			}
+		}
+		if season.ID == 0 {
+			s.fail(w, r, http.StatusNotFound, "No such season.")
+			return
+		}
+	}
+	cs, err := s.stats.ClubStats(ctx, club.ID, season.ID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -51,6 +83,8 @@ func (s *Server) handleClubStats(w http.ResponseWriter, r *http.Request) {
 		Title: "Stats - " + club.Name,
 		Data: map[string]any{
 			"ClubStats": cs,
+			"Season":    season,
+			"Seasons":   seasons,
 		},
 	})
 }

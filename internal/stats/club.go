@@ -5,10 +5,20 @@ import (
 	"database/sql"
 )
 
-func (s *Store) ClubStats(ctx context.Context, clubID int64) (ClubStats, error) {
+// Seasons returns the club's seasons, newest (the open one) first.
+func (s *Store) Seasons(ctx context.Context, clubID int64) ([]Season, error) {
+	return query(ctx, s.db, func(r *sql.Rows, v *Season) error {
+		return r.Scan(&v.ID, &v.Number, &v.Closed, &v.FinalMonth)
+	}, `SELECT n.id, n.number, n.closed_at IS NOT NULL, COALESCE(r.month, '')
+		  FROM seasons n LEFT JOIN rounds r ON r.season_id = n.id AND r.is_final AND r.phase = 'closed'
+		 WHERE n.club_id = ? ORDER BY n.number DESC`, clubID)
+}
+
+// ClubStats covers one of the club's seasons, or all of them if seasonID is 0.
+func (s *Store) ClubStats(ctx context.Context, clubID, seasonID int64) (ClubStats, error) {
 	cs := ClubStats{ClubID: clubID}
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM rounds WHERE club_id = ? AND phase = 'closed'`, clubID).Scan(&cs.ClosedRounds)
+		`SELECT COUNT(*) FROM rounds WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2) AND phase = 'closed'`, clubID, seasonID).Scan(&cs.ClosedRounds)
 	if err != nil {
 		return cs, err
 	}
@@ -22,23 +32,30 @@ func (s *Store) ClubStats(ctx context.Context, clubID int64) (ClubStats, error) 
 
 	cs.Leaderboard, err = query(ctx, s.db, func(r *sql.Rows, l *LeaderboardRow) error {
 		return r.Scan(&l.PlayerID, &l.Name, &l.TotalPoints, &l.RoundsPlayed, &l.AvgPerRound)
-	}, `SELECT player_id, name, total_points, rounds_played, COALESCE(1.0 * total_points / NULLIF(rounds_played, 0), 0.0)
-		  FROM player_totals WHERE club_id = ?
-		 ORDER BY total_points DESC, rounds_played DESC, name`, clubID)
+	}, `SELECT player_id, name, SUM(total_points) AS points, SUM(rounds_played) AS played,
+		       COALESCE(1.0 * SUM(total_points) / NULLIF(SUM(rounds_played), 0), 0.0)
+		  FROM player_totals WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2)
+		 GROUP BY player_id
+		 ORDER BY points DESC, played DESC, name`, clubID, seasonID)
 	if err != nil {
 		return cs, err
 	}
 
 	cs.Honours, err = query(ctx, s.db, func(r *sql.Rows, h *HonourRow) error {
-		return r.Scan(&h.PlayerID, &h.Name, &h.FavoriteWins, &h.BestFitWins, &h.OverallWins, &h.Trendsetter)
-	}, `SELECT player_id, name, favorite_wins, best_fit_wins, overall_wins, trendsetter
-		  FROM player_totals WHERE club_id = ?
-		 ORDER BY favorite_wins + best_fit_wins DESC, name`, clubID)
+		return r.Scan(&h.PlayerID, &h.Name, &h.FavoriteWins, &h.BestFitWins, &h.OverallWins, &h.SeasonWins, &h.Trendsetter)
+	}, `SELECT player_id, name, SUM(favorite_wins), SUM(best_fit_wins), SUM(overall_wins), SUM(season_wins), SUM(trendsetter)
+		  FROM player_totals WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2)
+		 GROUP BY player_id
+		 ORDER BY SUM(favorite_wins + best_fit_wins) DESC, name`, clubID, seasonID)
 	if err != nil {
 		return cs, err
 	}
 
-	if cs.GuessStats, err = s.guessStats(ctx, "club_id", clubID); err != nil {
+	scope, id := "club_id", clubID
+	if seasonID != 0 {
+		scope, id = "season_id", seasonID
+	}
+	if cs.GuessStats, err = s.guessStats(ctx, scope, id); err != nil {
 		return cs, err
 	}
 
@@ -49,8 +66,8 @@ func (s *Store) ClubStats(ctx context.Context, clubID int64) (ClubStats, error) 
 	cells, err := query(ctx, s.db, func(r *sql.Rows, c *cell) error {
 		return r.Scan(&c.guesser, &c.submitter, &c.pct)
 	}, `SELECT guesser_id, submitter_id, 100.0 * SUM(correct) / COUNT(*)
-		  FROM guess_results WHERE club_id = ?
-		 GROUP BY guesser_id, submitter_id`, clubID)
+		  FROM guess_results WHERE `+scope+` = ?
+		 GROUP BY guesser_id, submitter_id`, id)
 	cs.GuessMatrix = make(map[int64]map[int64]float64)
 	for _, c := range cells {
 		if cs.GuessMatrix[c.guesser] == nil {
@@ -61,15 +78,19 @@ func (s *Store) ClubStats(ctx context.Context, clubID int64) (ClubStats, error) 
 	return cs, err
 }
 
+// PlayerProfile covers all seasons.
 func (s *Store) PlayerProfile(ctx context.Context, clubID, playerID int64) (PlayerProfile, error) {
 	var p PlayerProfile
 	err := s.db.QueryRowContext(ctx,
 		`SELECT p.id, p.club_id, p.name, p.active, p.is_admin,
-		        t.total_points, t.rounds_played, t.favorite_wins, t.best_fit_wins, t.overall_wins, t.trendsetter
+		        SUM(t.total_points), SUM(t.rounds_played), SUM(t.favorite_wins), SUM(t.best_fit_wins),
+		        SUM(t.overall_wins), SUM(t.season_wins), SUM(t.trendsetter)
 		   FROM players p JOIN player_totals t ON t.player_id = p.id
-		  WHERE p.club_id = ? AND p.id = ?`, clubID, playerID).Scan(
+		  WHERE p.club_id = ? AND p.id = ?
+		  GROUP BY p.id`, clubID, playerID).Scan(
 		&p.Player.ID, &p.Player.ClubID, &p.Player.Name, &p.Player.Active, &p.Player.IsAdmin,
-		&p.TotalPoints, &p.RoundsPlayed, &p.Honours.FavoriteWins, &p.Honours.BestFitWins, &p.Honours.OverallWins, &p.Honours.Trendsetter)
+		&p.TotalPoints, &p.RoundsPlayed, &p.Honours.FavoriteWins, &p.Honours.BestFitWins,
+		&p.Honours.OverallWins, &p.Honours.SeasonWins, &p.Honours.Trendsetter)
 	if err != nil {
 		return p, err
 	}

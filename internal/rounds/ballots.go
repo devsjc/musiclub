@@ -48,3 +48,12 @@ func (s *Service) SubmitBallot(ctx context.Context, clubID, roundID, voterID int
 	}
 	return s.ballots.Create(ctx, clubID, b, s.now())
 }
+
+// VoteFinal saves a voter's choice of the song of the season.
+func (s *Service) VoteFinal(ctx context.Context, clubID, roundID, voterID int64, form url.Values) error {
+	id, err := strconv.ParseInt(form.Get("submission_id"), 10, 64)
+	if err != nil {
+		return fmt.Errorf("%w: choose a song", store.ErrInvalidBallot)
+	}
+	return s.finals.Vote(ctx, clubID, roundID, voterID, id, s.now())
+}

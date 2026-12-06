@@ -21,6 +21,7 @@ type Server struct {
 	rounds      *store.Rounds
 	submissions *store.Submissions
 	ballots     *store.Ballots
+	finals      *store.Finals
 	roundSvc    *rounds.Service
 	stats       *stats.Store
 	loc         *time.Location // zone for showing deadlines and choosing the default month
@@ -37,6 +38,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 		rounds:      store.NewRounds(db),
 		submissions: store.NewSubmissions(db),
 		ballots:     store.NewBallots(db),
+		finals:      store.NewFinals(db),
 		roundSvc:    rounds.New(db, resolver),
 		stats:       stats.NewStore(db),
 		loc:         loc,
@@ -68,7 +70,6 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 	s.mux.Handle("GET /c/{club}/admin", s.adminRoute(s.handleAdmin))
 	s.mux.Handle("POST /c/{club}/admin/players", s.adminRoute(s.handleAdminPlayers))
 	s.mux.Handle("POST /c/{club}/admin/rounds", s.adminRoute(s.handleAdminStartRound))
-	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/reroll", s.adminRoute(s.handleAdminReroll))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/advance", s.adminRoute(s.handleAdminAdvanceRound))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/submissions/{id}/delete", s.adminRoute(s.handleAdminDeleteSubmission))
 	s.mux.Handle("GET /c/{club}/admin/rounds/{month}/review", s.adminRoute(s.handleAdminReview))

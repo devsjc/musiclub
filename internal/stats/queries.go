@@ -24,8 +24,8 @@ func query[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows, *T) erro
 	return out, rows.Err()
 }
 
-// guessStats summarises the guesses where the scope column ("round_id" or
-// "club_id") is id.
+// guessStats summarises the guesses where the scope column ("round_id",
+// "season_id" or "club_id") is id.
 func (s *Store) guessStats(ctx context.Context, scope string, id int64) (GuessStats, error) {
 	by := func(player string) ([]GuessStat, error) {
 		return query(ctx, s.db, func(r *sql.Rows, g *GuessStat) error {

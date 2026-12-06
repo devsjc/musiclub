@@ -17,20 +17,24 @@ import (
 // roundView is a round plus what its templates need to know about it.
 type roundView struct {
 	domain.Round
-	Picker         domain.Player
+	Picker         domain.Player // zero for a final
 	ViewerIsPicker bool
+	CanSetTheme    bool   // the viewer is the picker or an admin
 	SubmissionsDue string // formatted in the configured zone; empty until set
 	Left           string // time left in the current phase, e.g. "3 days left"; empty if it has no deadline
 }
 
 func (s *Server) roundView(ctx context.Context, r domain.Round) (roundView, error) {
-	picker, err := s.players.Get(ctx, r.ClubID, r.PickerID)
-	if err != nil {
-		return roundView{}, err
+	v := roundView{Round: r}
+	if !r.IsFinal {
+		var err error
+		if v.Picker, err = s.players.Get(ctx, r.ClubID, r.PickerID); err != nil {
+			return roundView{}, err
+		}
 	}
-	v := roundView{Round: r, Picker: picker}
 	if p := playerFrom(ctx); p != nil {
 		v.ViewerIsPicker = p.ID == r.PickerID
+		v.CanSetTheme = v.ViewerIsPicker || p.IsAdmin
 	}
 	if r.SubmissionsDueAt != nil {
 		v.SubmissionsDue = r.SubmissionsDueAt.In(s.loc).Format("Mon 2 Jan, 15:04")
@@ -83,6 +87,34 @@ type ballotView struct {
 	VotingDue   string
 }
 
+// finalView holds the data for voting in a final.
+type finalView struct {
+	Finalists  []store.Finalist
+	CanVote    bool // some finalist isn't the viewer's own song
+	Voted      bool
+	VotingOpen bool // false if the deadline passed
+	VotingDue  string
+}
+
+// finalView builds the voting part of a final's page.
+func (s *Server) finalView(ctx context.Context, round domain.Round) (*finalView, error) {
+	v := &finalView{
+		VotingOpen: time.Now().Before(*round.VotingDueAt),
+		VotingDue:  round.VotingDueAt.In(s.loc).Format("Mon 2 Jan, 15:04"),
+	}
+	var err error
+	if v.Finalists, err = s.finals.List(ctx, round.ClubID, round.ID); err != nil {
+		return nil, err
+	}
+	if player := playerFrom(ctx); player != nil {
+		for _, f := range v.Finalists {
+			v.CanVote = v.CanVote || f.PlayerID != player.ID
+		}
+		v.Voted, err = s.finals.HasVoted(ctx, round.ClubID, round.ID, player.ID)
+	}
+	return v, err
+}
+
 // roundPage is what the round page template renders.
 type roundPage struct {
 	roundView
@@ -90,6 +122,7 @@ type roundPage struct {
 	SubmitOpen bool        // the submitting phase is still within its deadline
 	Status     *statusView // checklist for the submitting and voting phases
 	BallotView *ballotView
+	FinalView  *finalView // instead of BallotView, in a final
 	Guesses    url.Values
 }
 
@@ -140,6 +173,15 @@ func (s *Server) renderRoundForm(w http.ResponseWriter, r *http.Request, status 
 		if form != nil {
 			form.Saved = view.Form.Saved
 			view.Form = *form
+		}
+	} else if round.Phase == domain.PhaseVoting && round.IsFinal {
+		if view.FinalView, err = s.finalView(ctx, round); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		if view.Status, err = s.statusFor(ctx, round); err != nil {
+			s.serverError(w, r, err)
+			return
 		}
 	} else if round.Phase == domain.PhaseVoting {
 		bv := &ballotView{
@@ -341,7 +383,7 @@ func (s *Server) handleSubmission(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleSetTheme lets the round's picker set the theme, which opens submissions.
+// handleSetTheme lets the round's picker, or an admin on their behalf, set the theme, which opens submissions.
 func (s *Server) handleSetTheme(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	player := playerFrom(ctx)
@@ -370,7 +412,7 @@ func (s *Server) handleSetTheme(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleBallot saves the voter's ballot and guesses.
+// handleBallot saves the voter's ballot and guesses, or their vote in a final.
 func (s *Server) handleBallot(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	player := playerFrom(ctx)
@@ -387,9 +429,11 @@ func (s *Server) handleBallot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create domain.Ballot from form
-	// We'll let a new rounds.Service method handle the business logic
-	err := s.roundSvc.SubmitBallot(ctx, round.ClubID, round.ID, player.ID, r.Form)
+	submit := s.roundSvc.SubmitBallot
+	if round.IsFinal {
+		submit = s.roundSvc.VoteFinal
+	}
+	err := submit(ctx, round.ClubID, round.ID, player.ID, r.Form)
 	switch {
 	case err == nil:
 		http.Redirect(w, r, clubPath(ctx, "/rounds/"+round.Month), http.StatusSeeOther)

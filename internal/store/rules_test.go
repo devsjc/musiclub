@@ -18,7 +18,7 @@ func TestRoundPhasesOnlyStepForward(t *testing.T) {
 		for to := range phases {
 			e := newRounds(t)
 			e.player(t, e.club, "sam")
-			r, err := e.rounds.Create(context.Background(), e.club.ID, "2026-03", first)
+			r, err := e.rounds.Create(context.Background(), e.club.ID, "2026-03", t0, first)
 			require.NoError(t, err)
 			set := func(phase int) error {
 				// Fill in whatever the phase needs, so only the transition can be at fault.
@@ -44,7 +44,7 @@ func TestRoundPhasesOnlyStepForward(t *testing.T) {
 func TestRoundPhaseNeedsItsData(t *testing.T) {
 	e := newRounds(t)
 	e.player(t, e.club, "sam")
-	_, err := e.rounds.Create(context.Background(), e.club.ID, "2026-03", first)
+	_, err := e.rounds.Create(context.Background(), e.club.ID, "2026-03", t0, first)
 	require.NoError(t, err)
 	_, err = e.rounds.db.Exec(`UPDATE rounds SET phase = 'submitting'`)
 	require.ErrorContains(t, err, "CHECK constraint failed", "no theme or deadline")
@@ -52,7 +52,7 @@ func TestRoundPhaseNeedsItsData(t *testing.T) {
 	require.ErrorContains(t, err, "CHECK constraint failed", "theme without opening submissions")
 }
 
-func TestPickerIsFixedOnceThemeIsSet(t *testing.T) {
+func TestPickerIsFixed(t *testing.T) {
 	e := newSubs(t)
 	_, err := e.rounds.db.Exec(`UPDATE rounds SET picker_id = ?`, e.kit.ID)
 	require.ErrorIs(t, ruleError(err, nil), ErrWrongPhase)

@@ -21,6 +21,7 @@ type ReviewData struct {
 	Tallies         map[int64]store.Tally // by submission ID
 	CandidateQuotes []store.WinningComment
 	FeaturedQuotes  []domain.FeaturedQuote
+	Finalists       []store.Finalist // for a final, which has none of the rest
 }
 
 // Review is everything the admin needs to curate a round before publishing it.
@@ -32,6 +33,10 @@ func (s *Service) Review(ctx context.Context, clubID, roundID int64) (ReviewData
 	}
 	if d.Round.Phase != domain.PhaseReview && d.Round.Phase != domain.PhaseClosed {
 		return ReviewData{}, store.ErrWrongPhase
+	}
+	if d.Round.IsFinal {
+		d.Finalists, err = s.finals.List(ctx, clubID, roundID)
+		return d, err
 	}
 	if d.Submissions, err = s.subs.List(ctx, clubID, roundID); err != nil {
 		return ReviewData{}, err

@@ -11,6 +11,7 @@ var (
 	ErrDeadlinePassed   = errors.New("the deadline has passed")
 	ErrRoundOpen        = errors.New("this club already has a round in progress")
 	ErrMonthTaken       = errors.New("this club already has a round for that month")
+	ErrSeasonIncomplete = errors.New("every active player must pick a theme before the final")
 	ErrAlreadySubmitted = errors.New("you have already submitted a song for this round")
 	ErrSubmissionInUse  = errors.New("that song is already on a ballot, so it can't be deleted")
 	ErrAlreadyVoted     = errors.New("you have already cast your ballot")
@@ -32,6 +33,9 @@ var rules = []struct {
 	{"inactive_player", ErrNotFound},
 	{"last_admin", ErrLastAdmin},
 	{"not_a_winner", ErrNotAWinner},
+	{"season_incomplete", ErrSeasonIncomplete},
+	{"not_a_finalist", fmt.Errorf("%w: that song isn't in the final", ErrInvalidBallot)},
+	{"UNIQUE constraint failed: final_votes.round_id, final_votes.voter_id", ErrAlreadyVoted},
 	{"own_song", fmt.Errorf("%w: cannot vote for your own song", ErrInvalidBallot)},
 	{"own_guess", fmt.Errorf("%w: cannot guess your own song or yourself", ErrInvalidBallot)},
 	{"CHECK constraint failed: different_songs", fmt.Errorf("%w: favorite and best fit must be different songs", ErrInvalidBallot)},

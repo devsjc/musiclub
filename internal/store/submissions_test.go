@@ -25,7 +25,7 @@ func newSubs(t *testing.T) *subsEnv {
 	e := newRounds(t)
 	ctx := context.Background()
 	sam, kit := e.player(t, e.club, "sam"), e.player(t, e.club, "kit")
-	r, err := e.rounds.Create(ctx, e.club.ID, "2026-03", first)
+	r, err := e.rounds.Create(ctx, e.club.ID, "2026-03", t0, first)
 	require.NoError(t, err)
 	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, r.PickerID, "Rain", t0))
 	r, err = e.rounds.Get(ctx, e.club.ID, r.ID)

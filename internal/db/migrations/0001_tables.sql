@@ -22,12 +22,26 @@ CREATE TABLE players (
     UNIQUE (id, club_id)                              -- foreign key target
 );
 
+-- A season is one round per player, each picking a theme, then a final ("best of
+-- the best") between the rounds' favourite songs. Triggers open and close
+-- seasons, so every club always has exactly one open.
+CREATE TABLE seasons (
+    id         INTEGER PRIMARY KEY,
+    club_id    INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+    number     INTEGER NOT NULL DEFAULT 1 CHECK (number >= 1),
+    closed_at  TEXT,
+    UNIQUE (club_id, number),
+    UNIQUE (id, club_id)                              -- foreign key target
+);
+CREATE UNIQUE INDEX one_open_season ON seasons(club_id) WHERE closed_at IS NULL;
+
 CREATE TABLE rounds (
     id                    INTEGER PRIMARY KEY,
     club_id               INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
     month                 TEXT    NOT NULL CHECK (month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'),
-    cycle                 INTEGER NOT NULL,           -- picker rotation cycle (per club)
-    picker_id             INTEGER NOT NULL,
+    season_id             INTEGER NOT NULL,
+    is_final              INTEGER NOT NULL DEFAULT 0 CHECK (is_final IN (0, 1)),
+    picker_id             INTEGER,                    -- a final has none
     theme                 TEXT    CHECK (length(theme) BETWEEN 1 AND 100),
     phase                 TEXT    NOT NULL DEFAULT 'theme_pending'
                           CHECK (phase IN ('theme_pending','submitting','voting','review','closed')),
@@ -36,16 +50,20 @@ CREATE TABLE rounds (
     created_at            TEXT    NOT NULL DEFAULT (datetime('now')),
     closed_at             TEXT,
     UNIQUE (club_id, month),
-    UNIQUE (club_id, cycle, picker_id),               -- nobody picks twice in a cycle
+    UNIQUE (season_id, picker_id),                    -- nobody picks twice in a season
     UNIQUE (id, club_id),                             -- foreign key target
+    FOREIGN KEY (season_id, club_id) REFERENCES seasons(id, club_id),
     FOREIGN KEY (picker_id, club_id) REFERENCES players(id, club_id),
+    CHECK ((picker_id IS NULL) = is_final),
+    CHECK (NOT (is_final AND phase IN ('theme_pending','submitting'))),   -- a final starts at voting
     -- Each phase has exactly the data it needs.
     CHECK ((theme IS NULL)              = (phase = 'theme_pending')),
-    CHECK ((submissions_due_at IS NULL) = (phase = 'theme_pending')),
+    CHECK ((submissions_due_at IS NULL) = (phase = 'theme_pending' OR is_final)),
     CHECK ((voting_due_at IS NULL)      = (phase IN ('theme_pending','submitting'))),
     CHECK ((closed_at IS NOT NULL)      = (phase = 'closed'))
 );
 CREATE UNIQUE INDEX one_open_round ON rounds(club_id) WHERE phase <> 'closed';
+CREATE UNIQUE INDEX one_final ON rounds(season_id) WHERE is_final;
 
 CREATE TABLE submissions (
     id            INTEGER PRIMARY KEY,
@@ -102,6 +120,19 @@ CREATE TABLE guesses (
     FOREIGN KEY (ballot_id, round_id)         REFERENCES ballots(id, round_id) ON DELETE CASCADE,
     FOREIGN KEY (submission_id, round_id)     REFERENCES submissions(id, round_id),
     FOREIGN KEY (round_id, guessed_player_id) REFERENCES submissions(round_id, player_id)   -- only submitters
+);
+
+-- One vote per player for the song of the season. Triggers limit it to finalists.
+CREATE TABLE final_votes (
+    id             INTEGER PRIMARY KEY,
+    club_id        INTEGER NOT NULL,
+    round_id       INTEGER NOT NULL,
+    voter_id       INTEGER NOT NULL,
+    submission_id  INTEGER NOT NULL REFERENCES submissions(id),
+    submitted_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (round_id, voter_id),
+    FOREIGN KEY (round_id, club_id) REFERENCES rounds(id, club_id) ON DELETE CASCADE,
+    FOREIGN KEY (voter_id, club_id) REFERENCES players(id, club_id)
 );
 
 -- Admin-curated quotes shown on the results screen for the winning songs.

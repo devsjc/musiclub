@@ -3,10 +3,15 @@
   <a href="/c/{{.Club.Slug}}">← Current round</a>
 </nav>
 
-<h1>{{.Club.Name}} All-Time Stats</h1>
+<h1>{{.Club.Name}} {{with .Data.Season.Number}}Season {{.}}{{else}}All-Time{{end}} Stats</h1>
+<p>
+  {{range .Data.Seasons}}{{if eq .Number $.Data.Season.Number}}<strong>Season {{.Number}}</strong>{{else}}<a href="/c/{{$.Club.Slug}}/stats?season={{.Number}}">Season {{.Number}}</a>{{end}} · {{end}}
+  {{if .Data.Season.Number}}<a href="/c/{{.Club.Slug}}/stats?season=all">All time</a>{{else}}<strong>All time</strong>{{end}}
+</p>
+{{with .Data.Season.FinalMonth}}<p><a href="/c/{{$.Club.Slug}}/rounds/{{.}}/results">Song of the season &rarr;</a></p>{{end}}
 
 {{if not .Data.ClubStats.ClosedRounds}}
-<p class="muted">No rounds have been published yet. Stats appear here once the first round closes.</p>
+<p class="muted">No rounds have been published yet{{if .Data.Season.Number}} this season{{end}}. Stats appear here once the first round closes.</p>
 {{else}}
 <h2>Leaderboard</h2>
 <table>
@@ -38,6 +43,7 @@
       <th>Best Song Wins</th>
       <th>Best Fit Wins</th>
       <th>Overall Wins</th>
+      <th>Songs of the Season</th>
       <th>Trendsetter Points</th>
     </tr>
   </thead>
@@ -48,6 +54,7 @@
       <td>{{.FavoriteWins}}</td>
       <td>{{.BestFitWins}}</td>
       <td>{{.OverallWins}}</td>
+      <td>{{.SeasonWins}}</td>
       <td>{{.Trendsetter}}</td>
     </tr>
     {{end}}
@@ -55,7 +62,7 @@
 </table>
 
 <h2>Guessing Stats</h2>
-<p>Overall correct guesses across all rounds: <strong>{{printf "%.1f" .Data.ClubStats.GuessStats.OverallCorrectPct}}%</strong></p>
+<p>Overall correct guesses across these rounds: <strong>{{printf "%.1f" .Data.ClubStats.GuessStats.OverallCorrectPct}}%</strong></p>
 <div class="guesses-layout" style="display: flex; gap: 2rem;">
   <div>
     <h3>Most Guessable</h3>
