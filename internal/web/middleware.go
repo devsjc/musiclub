@@ -53,7 +53,7 @@ func (s *Server) withClub(next http.Handler) http.Handler {
 			return
 		}
 
-		if err := s.roundSvc.Tick(r.Context(), time.Now()); err != nil {
+		if err := s.rounds.AdvancePhases(r.Context(), time.Now()); err != nil {
 			slog.Error("lazy tick failed", "err", err)
 		}
 

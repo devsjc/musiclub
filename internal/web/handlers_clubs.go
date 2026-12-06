@@ -28,11 +28,7 @@ func (s *Server) handleClubHome(w http.ResponseWriter, r *http.Request) {
 	round, err := s.rounds.Current(ctx, clubFrom(ctx).ID)
 	switch {
 	case err == nil:
-		v, err := s.roundView(ctx, round)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
+		v := s.roundView(ctx, round)
 		current = &v
 	case !errors.Is(err, store.ErrNotFound):
 		s.serverError(w, r, err)

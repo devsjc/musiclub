@@ -7,6 +7,7 @@ type Submission struct {
 	ID          int64
 	RoundID     int64
 	PlayerID    int64
+	Submitter   string // the player's name
 	Title       string
 	Artist      string
 	URL         string // primary listening link

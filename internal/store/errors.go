@@ -37,6 +37,7 @@ var rules = []struct {
 	{"not_a_finalist", fmt.Errorf("%w: that song isn't in the final", ErrInvalidBallot)},
 	{"UNIQUE constraint failed: final_votes.round_id, final_votes.voter_id", ErrAlreadyVoted},
 	{"own_song", fmt.Errorf("%w: cannot vote for your own song", ErrInvalidBallot)},
+	{"missing_guess", fmt.Errorf("%w: missing guess for a song", ErrInvalidBallot)},
 	{"own_guess", fmt.Errorf("%w: cannot guess your own song or yourself", ErrInvalidBallot)},
 	{"CHECK constraint failed: different_songs", fmt.Errorf("%w: favorite and best fit must be different songs", ErrInvalidBallot)},
 	{"UNIQUE constraint failed: guesses.ballot_id, guesses.guessed_player_id", fmt.Errorf("%w: cannot guess the same player twice", ErrInvalidBallot)},

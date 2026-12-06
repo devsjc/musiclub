@@ -68,9 +68,9 @@ func TestBallotRules(t *testing.T) {
 		return domain.Ballot{
 			RoundID: e.round.ID, VoterID: e.sam.ID,
 			FavoriteSubmissionID: subs[1].ID, BestFitSubmissionID: subs[2].ID,
-			Guesses: []domain.Guess{
-				{SubmissionID: subs[1].ID, GuessedPlayerID: pat.ID},
-				{SubmissionID: subs[2].ID, GuessedPlayerID: e.kit.ID},
+			Guesses: map[int64]int64{
+				subs[1].ID: pat.ID,
+				subs[2].ID: e.kit.ID,
 			},
 		}
 	}
@@ -80,17 +80,20 @@ func TestBallotRules(t *testing.T) {
 		"own song as best fit":     func(b *domain.Ballot) { b.BestFitSubmissionID = subs[0].ID },
 		"song not in the round":    func(b *domain.Ballot) { b.FavoriteSubmissionID = 9999 },
 		"voter from another club":  func(b *domain.Ballot) { b.VoterID = bob.ID },
-		"guessing own song":        func(b *domain.Ballot) { b.Guesses[0].SubmissionID = subs[0].ID },
-		"guessing oneself":         func(b *domain.Ballot) { b.Guesses[0].GuessedPlayerID = e.sam.ID },
-		"guessing a non-submitter": func(b *domain.Ballot) { b.Guesses[0].GuessedPlayerID = alex.ID },
-		"guessing someone twice":   func(b *domain.Ballot) { b.Guesses[1].GuessedPlayerID = pat.ID },
+		"missing a guess":          func(b *domain.Ballot) { delete(b.Guesses, subs[2].ID) },
+		"no guesses":               func(b *domain.Ballot) { b.Guesses = nil },
+		"guessing own song":        func(b *domain.Ballot) { b.Guesses[subs[0].ID] = pat.ID; delete(b.Guesses, subs[1].ID) },
+		"guessing oneself":         func(b *domain.Ballot) { b.Guesses[subs[1].ID] = e.sam.ID },
+		"guessing a non-submitter": func(b *domain.Ballot) { b.Guesses[subs[1].ID] = alex.ID },
+		"guessing someone twice":   func(b *domain.Ballot) { b.Guesses[subs[2].ID] = pat.ID },
 	} {
 		b := valid()
 		change(&b)
 		require.ErrorIs(t, ballots.Create(ctx, e.club.ID, b, t0), ErrInvalidBallot, name)
 	}
-	_, err := ballots.ByVoter(ctx, e.club.ID, e.round.ID, e.sam.ID)
-	require.ErrorIs(t, err, ErrNotFound, "a refused ballot left a row")
+	var left int
+	require.NoError(t, e.rounds.db.QueryRow(`SELECT (SELECT COUNT(*) FROM ballots) + (SELECT COUNT(*) FROM guesses)`).Scan(&left))
+	require.Zero(t, left, "a refused ballot left a row")
 
 	require.NoError(t, ballots.Create(ctx, e.club.ID, valid(), t0))
 }
@@ -101,6 +104,7 @@ func TestSubmissionDeleteRules(t *testing.T) {
 	require.NoError(t, ballots.Create(ctx, e.club.ID, domain.Ballot{
 		RoundID: e.round.ID, VoterID: pat.ID,
 		FavoriteSubmissionID: subs[0].ID, BestFitSubmissionID: subs[1].ID,
+		Guesses: truth(pat.ID, subs[:]...),
 	}, t0))
 
 	del := func(i int) error { return e.subs.Delete(ctx, e.club.ID, e.round.ID, subs[i].ID) }
@@ -116,13 +120,13 @@ func TestSubmissionDeleteRules(t *testing.T) {
 }
 
 func TestGuessedSongCantBeDeleted(t *testing.T) {
-	e, ballots, pat, subs := newVotingRound(t)
+	e, ballots, _, subs := newVotingRound(t)
 	ctx := context.Background()
 	alex := e.player(t, e.club, "alex")
 	require.NoError(t, ballots.Create(ctx, e.club.ID, domain.Ballot{
 		RoundID: e.round.ID, VoterID: alex.ID,
 		FavoriteSubmissionID: subs[0].ID, BestFitSubmissionID: subs[1].ID,
-		Guesses: []domain.Guess{{SubmissionID: subs[2].ID, GuessedPlayerID: pat.ID}},
+		Guesses: truth(alex.ID, subs[:]...),
 	}, t0))
 	require.ErrorIs(t, e.subs.Delete(ctx, e.club.ID, e.round.ID, subs[2].ID), ErrSubmissionInUse)
 }
@@ -134,6 +138,7 @@ func TestSongKeyAndQuoteRules(t *testing.T) {
 	require.NoError(t, ballots.Create(ctx, e.club.ID, domain.Ballot{
 		RoundID: e.round.ID, VoterID: pat.ID,
 		FavoriteSubmissionID: subs[0].ID, BestFitSubmissionID: subs[1].ID,
+		Guesses: truth(pat.ID, subs[:]...),
 	}, t0))
 	quote := domain.FeaturedQuote{RoundID: e.round.ID, Category: domain.QuoteCategoryFavorite, SubmissionID: subs[0].ID, Quote: "Wow"}
 

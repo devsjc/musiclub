@@ -77,24 +77,16 @@ func (s *Service) AddFeaturedQuote(ctx context.Context, clubID, roundID, submiss
 	})
 }
 
-func (s *Service) DeleteFeaturedQuote(ctx context.Context, clubID, roundID, quoteID int64) error {
-	return s.quotes.Delete(ctx, clubID, roundID, quoteID)
-}
-
 // Publish closes the round. Unless forced, it refuses if there are winners but
 // no featured quotes (DESIGN.md §10).
 func (s *Service) Publish(ctx context.Context, clubID, roundID int64, force bool) error {
 	if !force {
-		d, err := s.Review(ctx, clubID, roundID)
+		missing, err := s.quotes.Missing(ctx, clubID, roundID)
 		if err != nil {
 			return err
 		}
-		if len(d.FeaturedQuotes) == 0 {
-			for _, t := range d.Tallies {
-				if t.Winner {
-					return ErrQuotesNotCurated
-				}
-			}
+		if missing {
+			return ErrQuotesNotCurated
 		}
 	}
 	return s.rounds.Publish(ctx, clubID, roundID, s.now())

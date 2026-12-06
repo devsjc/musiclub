@@ -52,6 +52,7 @@ func newFinal(t *testing.T) *finalEnv {
 				require.NoError(t, NewBallots(e.rounds.db).Create(ctx, e.club.ID, domain.Ballot{
 					RoundID: r.ID, VoterID: e.members[v].ID,
 					FavoriteSubmissionID: subs[pick[0]].ID, BestFitSubmissionID: subs[pick[1]].ID,
+					Guesses: truth(e.members[v].ID, subs...),
 				}, t0))
 			}
 		}
@@ -80,7 +81,7 @@ func TestFinalStartsAtVotingWithTheFavourites(t *testing.T) {
 	e := newFinal(t)
 	require.True(t, e.final.IsFinal)
 	require.Equal(t, domain.PhaseVoting, e.final.Phase)
-	require.True(t, e.final.VotingDueAt.Equal(t0.AddDate(0, 0, 14)))
+	require.True(t, e.final.DueAt.Equal(t0.AddDate(0, 0, 14)))
 
 	list, err := e.finals.List(context.Background(), e.club.ID, e.final.ID)
 	require.NoError(t, err)
@@ -100,7 +101,7 @@ func TestFinalVoteRules(t *testing.T) {
 	ctx := context.Background()
 	require.ErrorIs(t, e.vote(0, e.songs[0][0]), ErrInvalidBallot, "own song")
 	require.ErrorIs(t, e.vote(0, e.songs[0][1]), ErrInvalidBallot, "not a finalist")
-	due := *e.final.VotingDueAt
+	due := *e.final.DueAt
 	require.ErrorIs(t, e.finals.Vote(ctx, e.club.ID, e.final.ID, e.members[1].ID, e.songs[0][0].ID, due), ErrDeadlinePassed)
 	bob := e.player(t, e.other, "bob")
 	require.ErrorIs(t, e.finals.Vote(ctx, e.club.ID, e.final.ID, bob.ID, e.songs[0][0].ID, t0), ErrInvalidBallot, "another club's player")
@@ -141,7 +142,7 @@ func TestFinalDoesNotWaitForAPlayerWithEveryFinalist(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, r.ID, t0))
 	require.NoError(t, NewBallots(e.rounds.db).Create(ctx, e.club.ID, domain.Ballot{
-		RoundID: r.ID, VoterID: b.ID, FavoriteSubmissionID: sa.ID, BestFitSubmissionID: sr.ID}, t0))
+		RoundID: r.ID, VoterID: b.ID, FavoriteSubmissionID: sa.ID, BestFitSubmissionID: sr.ID, Guesses: truth(b.ID, sa, sr)}, t0))
 	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, r.ID, t0))
 	require.NoError(t, e.rounds.Publish(ctx, e.club.ID, r.ID, t0))
 	require.NoError(t, e.players.SetActive(ctx, e.club.ID, retired.ID, false)) // doesn't hold up the final
@@ -154,7 +155,7 @@ func TestFinalDoesNotWaitForAPlayerWithEveryFinalist(t *testing.T) {
 	require.True(t, f.IsFinal)
 	list, err := e.rounds.Checklist(ctx, e.club.ID, f.ID)
 	require.NoError(t, err)
-	require.Equal(t, []CheckItem{{"b", false}}, list, "a owns the only finalist")
+	require.Equal(t, []CheckItem{{b.ID, "b", false}}, list, "a owns the only finalist")
 	require.NoError(t, NewFinals(e.rounds.db).Vote(ctx, e.club.ID, f.ID, b.ID, sa.ID, t0))
 	require.NoError(t, e.rounds.AdvancePhases(ctx, t0))
 	f, err = e.rounds.Get(ctx, e.club.ID, f.ID)

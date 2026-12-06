@@ -49,15 +49,16 @@ func (s *Rounds) Publish(ctx context.Context, clubID, roundID int64, now time.Ti
 
 // CheckItem is one player on a round's "who has submitted / voted" checklist.
 type CheckItem struct {
-	Name string
-	Done bool
+	PlayerID int64
+	Name     string
+	Done     bool
 }
 
 // Checklist says who has done what the round's current phase asks for (never
 // what they chose). It is empty in phases that ask nothing of the players.
 func (s *Rounds) Checklist(ctx context.Context, clubID, roundID int64) ([]CheckItem, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT c.name, c.done FROM checklist c JOIN rounds r ON r.id = c.round_id
+		`SELECT c.player_id, c.name, c.done FROM checklist c JOIN rounds r ON r.id = c.round_id
 		  WHERE r.club_id = ? AND r.id = ? ORDER BY c.name COLLATE NOCASE`, clubID, roundID)
 	if err != nil {
 		return nil, err
@@ -67,7 +68,7 @@ func (s *Rounds) Checklist(ctx context.Context, clubID, roundID int64) ([]CheckI
 	var out []CheckItem
 	for rows.Next() {
 		var c CheckItem
-		if err := rows.Scan(&c.Name, &c.Done); err != nil {
+		if err := rows.Scan(&c.PlayerID, &c.Name, &c.Done); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

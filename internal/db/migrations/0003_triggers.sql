@@ -106,6 +106,27 @@ BEGIN
      WHERE b.id = NEW.ballot_id AND b.voter_id IN (s.player_id, NEW.guessed_player_id);
 END;
 
+-- A ballot is cast whole, with a guess for every song but the voter's own. (Other
+-- triggers and foreign keys check that the guesses are valid.)
+CREATE TRIGGER cast_ballots_insert INSTEAD OF INSERT ON cast_ballots
+BEGIN
+    INSERT INTO ballots (club_id, round_id, voter_id, favorite_submission_id, favorite_comment,
+                         best_fit_submission_id, best_fit_comment, submitted_at)
+    VALUES (NEW.club_id, NEW.round_id, NEW.voter_id, NEW.favorite_submission_id, NEW.favorite_comment,
+            NEW.best_fit_submission_id, NEW.best_fit_comment, NEW.submitted_at);
+
+    INSERT INTO guesses (ballot_id, round_id, submission_id, guessed_player_id)
+    SELECT b.id, b.round_id, CAST(g.key AS INTEGER), g.value
+      FROM ballots b, json_each(NEW.guesses) g
+     WHERE b.round_id = NEW.round_id AND b.voter_id = NEW.voter_id;
+
+    SELECT RAISE(ABORT, 'missing_guess')
+     WHERE EXISTS (SELECT 1 FROM submissions s
+                    WHERE s.round_id = NEW.round_id AND s.player_id <> NEW.voter_id
+                      AND NOT EXISTS (SELECT 1 FROM guesses g JOIN ballots b ON b.id = g.ballot_id
+                                       WHERE g.submission_id = s.id AND b.voter_id = NEW.voter_id));
+END;
+
 -- Quotes are curated in review, and only for a song in a category it won.
 CREATE TRIGGER quotes_insert BEFORE INSERT ON featured_quotes
 BEGIN

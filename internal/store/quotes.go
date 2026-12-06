@@ -35,6 +35,17 @@ func (q *Quotes) Delete(ctx context.Context, clubID, roundID, quoteID int64) err
 	return notFoundIfUnchanged(res)
 }
 
+// Missing says whether the round is in review with winners but no quotes yet.
+func (q *Quotes) Missing(ctx context.Context, clubID, roundID int64) (bool, error) {
+	var missing bool
+	err := q.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM rounds r JOIN winners w ON w.round_id = r.id
+		                 WHERE r.club_id = ? AND r.id = ? AND r.phase = 'review' AND w.category IN ('favorite', 'best_fit')
+		                   AND NOT EXISTS (SELECT 1 FROM featured_quotes f WHERE f.round_id = r.id))`,
+		clubID, roundID).Scan(&missing)
+	return missing, err
+}
+
 func (q *Quotes) List(ctx context.Context, clubID, roundID int64) ([]domain.FeaturedQuote, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT q.id, q.round_id, q.category, q.submission_id, q.ballot_id, q.quote, q.position

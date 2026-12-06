@@ -12,6 +12,14 @@ func parseTime(s string) (time.Time, error) {
 	return time.ParseInLocation(sqliteTime, s, time.UTC)
 }
 
+func parseNullTime(s sql.NullString) (*time.Time, error) {
+	if !s.Valid {
+		return nil, nil
+	}
+	t, err := parseTime(s.String)
+	return &t, err
+}
+
 // notFoundIfUnchanged returns ErrNotFound if the statement matched no row.
 func notFoundIfUnchanged(res sql.Result) error {
 	if n, err := res.RowsAffected(); err != nil || n > 0 {

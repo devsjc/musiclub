@@ -40,21 +40,34 @@ func (rs refusals) match(err error) (status int, msg string, ok bool) {
 	return 0, "", false
 }
 
+// finish answers a write that returned err. If it succeeded, the browser goes to
+// a path within the club. If rules say how to show the error, show does. Anything
+// else is a server error.
+func (s *Server) finish(w http.ResponseWriter, r *http.Request, err error, to string, rules refusals, show func(status int, msg string)) {
+	if err == nil {
+		http.Redirect(w, r, clubPath(r.Context(), to), http.StatusSeeOther)
+		return
+	}
+	if status, msg, ok := rules.match(err); ok {
+		show(status, msg)
+		return
+	}
+	s.serverError(w, r, err)
+}
+
 // The refusals for each kind of write. Each handler shows what its own
 // refusals say, so the same error can read differently on different pages.
 var (
 	submitRefusals = refusals{
 		refuse(http.StatusConflict, "Submissions aren't open for this round.", store.ErrWrongPhase, store.ErrDeadlinePassed),
 		refuse(http.StatusConflict, "You have already submitted a song.", store.ErrAlreadySubmitted),
-	}
-	// songRefusals re-show the submission form with what was typed.
-	songRefusals = refusals{
 		refuse(http.StatusUnprocessableEntity, "",
 			rounds.ErrArtistRequired, rounds.ErrTitleRequired, rounds.ErrSongFieldLong, rounds.ErrSongUnreadable,
 			rounds.ErrNoteTooLong, rounds.ErrMatchedLink, linkresolver.ErrURLRequired, linkresolver.ErrURLTooLong,
 			linkresolver.ErrURLInvalid),
 	}
 	themeRefusals = refusals{
+		refuse(http.StatusForbidden, "", store.ErrNotPicker),
 		refuse(http.StatusConflict, "The theme has already been set.", store.ErrWrongPhase),
 		refuse(http.StatusUnprocessableEntity, "", rounds.ErrThemeRequired, rounds.ErrThemeTooLong),
 	}
@@ -70,6 +83,7 @@ var (
 		refuse(http.StatusConflict, "This round cannot be advanced.", store.ErrWrongPhase),
 	}
 	deleteRefusals = refusals{
+		refuse(http.StatusNotFound, "Submission not found.", store.ErrNotFound),
 		refuse(http.StatusConflict, "Songs can't be deleted once voting is over.", store.ErrWrongPhase),
 		refuse(http.StatusConflict, "", store.ErrSubmissionInUse),
 	}

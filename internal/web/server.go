@@ -20,7 +20,7 @@ type Server struct {
 	players     *store.Players
 	rounds      *store.Rounds
 	submissions *store.Submissions
-	ballots     *store.Ballots
+	quotes      *store.Quotes
 	finals      *store.Finals
 	roundSvc    *rounds.Service
 	stats       *stats.Store
@@ -37,7 +37,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 		players:     store.NewPlayers(db),
 		rounds:      store.NewRounds(db),
 		submissions: store.NewSubmissions(db),
-		ballots:     store.NewBallots(db),
+		quotes:      store.NewQuotes(db),
 		finals:      store.NewFinals(db),
 		roundSvc:    rounds.New(db, resolver),
 		stats:       stats.NewStore(db),

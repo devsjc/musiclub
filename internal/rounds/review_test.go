@@ -69,7 +69,7 @@ func TestReviewDataAndQuotes(t *testing.T) {
 	require.Equal(t, "Pat fits best!", data.FeaturedQuotes[0].Quote)
 
 	// Deleting quote
-	require.NoError(t, s.DeleteFeaturedQuote(ctx, club.ID, r.ID, data.FeaturedQuotes[0].ID))
+	require.NoError(t, s.quotes.Delete(ctx, club.ID, r.ID, data.FeaturedQuotes[0].ID))
 	data, err = s.Review(ctx, club.ID, r.ID)
 	require.NoError(t, err)
 	require.Empty(t, data.FeaturedQuotes)

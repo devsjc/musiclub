@@ -11,9 +11,8 @@ import (
 	"musiclub/internal/store"
 )
 
-// SubmitBallot saves a voter's ballot and guesses for a round. The database
-// enforces the voting rules; what's checked here is that the ballot is complete:
-// a guess for every song but the voter's own (DESIGN.md §6.1).
+// SubmitBallot saves the ballot a voter posted. Guesses are in guess_<submission ID>
+// fields. The database enforces the voting rules.
 func (s *Service) SubmitBallot(ctx context.Context, clubID, roundID, voterID int64, form url.Values) error {
 	favID, err := strconv.ParseInt(form.Get("favorite_submission_id"), 10, 64)
 	if err != nil {
@@ -23,30 +22,27 @@ func (s *Service) SubmitBallot(ctx context.Context, clubID, roundID, voterID int
 	if err != nil {
 		return fmt.Errorf("%w: missing best fit", store.ErrInvalidBallot)
 	}
-	b := domain.Ballot{
+	guesses := map[int64]int64{}
+	for field := range form {
+		id, ok := strings.CutPrefix(field, "guess_")
+		if !ok {
+			continue
+		}
+		subID, err1 := strconv.ParseInt(id, 10, 64)
+		playerID, err2 := strconv.ParseInt(form.Get(field), 10, 64)
+		if err1 == nil && err2 == nil { // otherwise it's missing
+			guesses[subID] = playerID
+		}
+	}
+	return s.ballots.Create(ctx, clubID, domain.Ballot{
 		RoundID:              roundID,
 		VoterID:              voterID,
 		FavoriteSubmissionID: favID,
 		FavoriteComment:      strings.TrimSpace(form.Get("favorite_comment")),
 		BestFitSubmissionID:  fitID,
 		BestFitComment:       strings.TrimSpace(form.Get("best_fit_comment")),
-	}
-
-	subs, err := s.subs.List(ctx, clubID, roundID)
-	if err != nil {
-		return err
-	}
-	for _, sub := range subs {
-		if sub.PlayerID == voterID {
-			continue
-		}
-		guessedID, err := strconv.ParseInt(form.Get(fmt.Sprintf("guess_%d", sub.ID)), 10, 64)
-		if err != nil {
-			return fmt.Errorf("%w: missing guess for a song", store.ErrInvalidBallot)
-		}
-		b.Guesses = append(b.Guesses, domain.Guess{SubmissionID: sub.ID, GuessedPlayerID: guessedID})
-	}
-	return s.ballots.Create(ctx, clubID, b, s.now())
+		Guesses:              guesses,
+	}, s.now())
 }
 
 // VoteFinal saves a voter's choice of the song of the season.

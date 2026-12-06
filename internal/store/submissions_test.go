@@ -93,7 +93,7 @@ func TestSubmissionsDelete(t *testing.T) {
 func TestSubmissionsCreateRefusals(t *testing.T) {
 	e := newSubs(t)
 	ctx := context.Background()
-	due := *e.round.SubmissionsDueAt
+	due := *e.round.DueAt
 
 	_, err := e.subs.Create(ctx, e.club.ID, e.round.ID, e.sam.ID, song("a"), due.Add(-time.Second))
 	require.NoError(t, err, "just before the deadline")
@@ -142,7 +142,8 @@ func TestSubmissionsReadsAreClubScoped(t *testing.T) {
 
 	got, err := e.subs.Submitters(ctx, e.club.ID, e.round.ID)
 	require.NoError(t, err)
-	require.Equal(t, map[int64]bool{e.sam.ID: true}, got)
+	require.Len(t, got, 1)
+	require.Equal(t, e.sam.ID, got[0].ID)
 	got, err = e.subs.Submitters(ctx, e.other.ID, e.round.ID)
 	require.NoError(t, err)
 	require.Empty(t, got, "Submitters across clubs")

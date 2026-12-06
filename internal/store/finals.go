@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -62,15 +61,4 @@ func (s *Finals) Vote(ctx context.Context, clubID, roundID, voterID, submissionI
 		`INSERT INTO final_votes (club_id, round_id, voter_id, submission_id, submitted_at) VALUES (?, ?, ?, ?, ?)`,
 		clubID, roundID, voterID, submissionID, now.UTC().Format(sqliteTime))
 	return ruleError(err, fmt.Errorf("%w: that song or player isn't part of this round", ErrInvalidBallot))
-}
-
-// HasVoted says whether the player has voted in the final.
-func (s *Finals) HasVoted(ctx context.Context, clubID, roundID, voterID int64) (bool, error) {
-	var one int
-	err := s.db.QueryRowContext(ctx,
-		`SELECT 1 FROM final_votes WHERE club_id = ? AND round_id = ? AND voter_id = ?`, clubID, roundID, voterID).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
 }

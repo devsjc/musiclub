@@ -48,9 +48,14 @@ func (e *scoreEnv) advance() {
 // vote casts voter's ballot for the songs by the players named.
 func (e *scoreEnv) vote(voter, favorite, bestFit string) {
 	e.t.Helper()
+	var subs []domain.Submission
+	for _, sub := range e.subs {
+		subs = append(subs, sub)
+	}
 	require.NoError(e.t, NewBallots(e.rounds.db).Create(context.Background(), e.club.ID, domain.Ballot{
 		RoundID: e.round.ID, VoterID: e.players[voter].ID,
 		FavoriteSubmissionID: e.subs[favorite].ID, BestFitSubmissionID: e.subs[bestFit].ID,
+		Guesses: truth(e.players[voter].ID, subs...),
 	}, t0))
 }
 

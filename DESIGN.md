@@ -99,7 +99,7 @@ A season's final skips the first two: it starts at `voting`. Publishing it close
 
 The database enforces this: a trigger refuses any other change of phase, and `CHECK` constraints tie each phase to the data it needs (§6).
 
-The scheduler **never creates rounds and never publishes**; it only advances `submitting → voting → review`. `Tick` is idempotent and also runs lazily on page loads, so correctness never depends on the ticker alone.
+The scheduler **never creates rounds and never publishes**; it only advances `submitting → voting → review`. Advancing is idempotent and also runs lazily on page loads, so correctness never depends on the ticker alone.
 
 ## 5. Architecture
 
@@ -164,7 +164,7 @@ musiclub/
 │   │   ├── server.go          # mux, middleware (logging, recover, club, current-player, admin)
 │   │   ├── handlers_*.go      # one file per area
 │   │   └── views/             # *.templ (or *.html) components
-│   └── scheduler/             # ticker that calls rounds.Tick(now) for every club
+│   └── scheduler/             # ticker that advances every club's rounds
 ├── static/
 │   ├── htmx.min.js
 │   └── style.css
@@ -294,7 +294,7 @@ The schema is the authority on the rules. It is in `internal/db/migrations`, and
 | Quotes only in `review`, only for a song in a category it won | Trigger |
 | Song keys change only in `review` or `closed` | Trigger |
 | A club keeps an active admin | Trigger |
-| **Full assignment:** a guess for every song but the voter's own | `rounds.SubmitBallot` (it spans many rows, so no constraint can express it) |
+| **Full assignment:** a guess for every song but the voter's own | Trigger on the `cast_ballots` view, which takes a whole ballot at once |
 | Link validation (§5.5), song keys (§5.3) | `linkresolver`, `songkey` |
 
 Triggers refuse a write by raising a short code such as `wrong_phase`. `store.ruleError` turns those codes, and constraint failures, into Go errors that handlers can show.
@@ -312,6 +312,8 @@ Scores are never stored: the `score_events` view derives them from ballots and s
 | `guess_results` | Every guess and whether it was right |
 | `player_totals` | Each player's points and honours per season |
 | `checklist` | Who has submitted or voted in the current phase |
+| `round_details` | Rounds as pages show them: season number, picker's name, current deadline |
+| `cast_ballots` | Ballots with their guesses as JSON; inserting into it casts a whole ballot |
 
 `votes` and `winners` include rounds that aren't closed, for the admin's review page. Player-facing code must not read them before a round closes.
 
@@ -429,14 +431,12 @@ type Service interface {
     SubmitSong(ctx, roundID, playerID, Song) error  // Song carries a LinkChoice (matched or manual); validates the URL
     SaveBallot(ctx, roundID, voterID, BallotInput) error
 
-    // Scheduler
-    Tick(ctx, now time.Time) error // advances submitting->voting->review; idempotent
 }
 ```
 
 - Entering `voting` assigns a random `position` to each submission, stable for the round but not guessable.
 - `Publish` sets `phase='closed'` and `closed_at`; the scores follow (§7). It refuses to run if there are no featured quotes for a winning category *unless* the admin explicitly confirms (so results aren't published half-curated by accident).
-- `Tick` is one `UPDATE` across all clubs; it takes an injected clock (`now`) for testing.
+- Advancing (`store.Rounds.AdvancePhases`) is one `UPDATE` across all clubs; it takes an injected clock (`now`) for testing.
 
 ## 11. Edge Cases
 

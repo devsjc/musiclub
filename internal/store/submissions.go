@@ -9,7 +9,7 @@ import (
 	"musiclub/internal/domain"
 )
 
-const submissionCols = `id, round_id, player_id, title, artist, url, url_service, link_source,
+const submissionCols = `id, round_id, player_id, (SELECT name FROM players WHERE id = player_id), title, artist, url, url_service, link_source,
 	COALESCE(external_id, ''), COALESCE(note, ''), song_key, submitted_at, position`
 
 type Submissions struct{ db *sql.DB }
@@ -92,23 +92,25 @@ func (s *Submissions) ByPlayer(ctx context.Context, clubID, roundID, playerID in
 	return sub, err
 }
 
-// Submitters returns the IDs of the players who have submitted a song to the
-// round. It says who, never what: that stays hidden until the round is closed.
-func (s *Submissions) Submitters(ctx context.Context, clubID, roundID int64) (map[int64]bool, error) {
+// Submitters returns the players who have submitted a song to the round, by
+// name. It says who, never what: that stays hidden until the round is closed.
+func (s *Submissions) Submitters(ctx context.Context, clubID, roundID int64) ([]domain.Player, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT player_id FROM submissions WHERE club_id = ? AND round_id = ?`, clubID, roundID)
+		`SELECT `+playerCols+` FROM players
+		  WHERE id IN (SELECT player_id FROM submissions WHERE club_id = ? AND round_id = ?)
+		  ORDER BY name`, clubID, roundID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	out := map[int64]bool{}
+	var out []domain.Player
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		p, err := scanPlayer(rows)
+		if err != nil {
 			return nil, err
 		}
-		out[id] = true
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }
@@ -128,7 +130,7 @@ func scanSubmission(row interface{ Scan(...any) error }) (domain.Submission, err
 	var sub domain.Submission
 	var at string
 	var pos sql.NullInt64
-	if err := row.Scan(&sub.ID, &sub.RoundID, &sub.PlayerID, &sub.Title, &sub.Artist, &sub.URL, &sub.URLService,
+	if err := row.Scan(&sub.ID, &sub.RoundID, &sub.PlayerID, &sub.Submitter, &sub.Title, &sub.Artist, &sub.URL, &sub.URLService,
 		&sub.LinkSource, &sub.ExternalID, &sub.Note, &sub.SongKey, &at, &pos); err != nil {
 		return domain.Submission{}, err
 	}

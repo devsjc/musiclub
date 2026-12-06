@@ -4,6 +4,23 @@
 -- they must not reach players before a round closes. score_events, guess_results
 -- and player_totals only cover closed rounds.
 
+-- Rounds as pages show them. due_at is the current phase's deadline, if it has one.
+CREATE VIEW round_details AS
+    SELECT r.id, r.club_id, r.month, n.number AS season, r.is_final, r.theme, r.phase,
+           r.picker_id, p.name AS picker_name, r.closed_at,
+           CASE r.phase WHEN 'submitting' THEN r.submissions_due_at
+                        WHEN 'voting'     THEN r.voting_due_at END AS due_at
+      FROM rounds r
+      JOIN seasons n ON n.id = r.season_id
+      LEFT JOIN players p ON p.id = r.picker_id;
+
+-- Insert into this to cast a ballot: ballots plus their guesses, as a JSON object
+-- of submission ID to guessed player ID. The cast_ballots_insert trigger does it.
+CREATE VIEW cast_ballots AS
+    SELECT b.*, (SELECT json_group_object(g.submission_id, g.guessed_player_id)
+                   FROM guesses g WHERE g.ballot_id = b.id) AS guesses
+      FROM ballots b;
+
 -- One row per vote: each ballot casts one in each category.
 CREATE VIEW votes AS
     SELECT round_id, id AS ballot_id, 'favorite' AS category,

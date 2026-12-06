@@ -61,9 +61,9 @@ func setupClosedRound(t *testing.T) (*Store, *rounds.Service, domain.Club, domai
 		FavoriteComment:      "Kit's song is great",
 		BestFitSubmissionID:  sub3.ID,
 		BestFitComment:       "Pat fits rain",
-		Guesses: []domain.Guess{
-			{SubmissionID: sub2.ID, GuessedPlayerID: kit.ID},
-			{SubmissionID: sub3.ID, GuessedPlayerID: pat.ID},
+		Guesses: map[int64]int64{
+			sub2.ID: kit.ID,
+			sub3.ID: pat.ID,
 		},
 	}
 	require.NoError(t, ballots.Create(ctx, club.ID, bSam, time.Now()))
@@ -76,9 +76,9 @@ func setupClosedRound(t *testing.T) (*Store, *rounds.Service, domain.Club, domai
 		FavoriteComment:      "Sam's song is cool",
 		BestFitSubmissionID:  sub3.ID,
 		BestFitComment:       "Pat's song fits best",
-		Guesses: []domain.Guess{
-			{SubmissionID: sub1.ID, GuessedPlayerID: sam.ID},
-			{SubmissionID: sub3.ID, GuessedPlayerID: pat.ID},
+		Guesses: map[int64]int64{
+			sub1.ID: sam.ID,
+			sub3.ID: pat.ID,
 		},
 	}
 	require.NoError(t, ballots.Create(ctx, club.ID, bKit, time.Now()))

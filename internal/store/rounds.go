@@ -14,8 +14,8 @@ var (
 	ErrNotPicker = errors.New("only the picker or an admin can set the theme")
 )
 
-const roundCols = `id, club_id, month, (SELECT number FROM seasons WHERE id = season_id), is_final, COALESCE(picker_id, 0), COALESCE(theme, ''),
-	phase, submissions_due_at, voting_due_at, created_at, closed_at`
+const roundCols = `id, club_id, month, season, is_final, COALESCE(picker_id, 0), COALESCE(picker_name, ''),
+	COALESCE(theme, ''), phase, due_at, closed_at`
 
 // ChoosePicker is given the IDs of the eligible players (never empty) and
 // returns the one to use. Keeping the random choice outside the store lets the
@@ -44,23 +44,26 @@ func (s *Rounds) Create(ctx context.Context, clubID int64, month string, now tim
 		return domain.Round{}, err
 	}
 	const season = `(SELECT id FROM seasons WHERE club_id = ?1 AND closed_at IS NULL)`
-	var row *sql.Row
+	var id int64
 	if len(ids) > 0 {
-		row = tx.QueryRowContext(ctx,
-			`INSERT INTO rounds (club_id, month, season_id, picker_id) VALUES (?1, ?2, `+season+`, ?3) RETURNING `+roundCols,
-			clubID, month, choose(ids))
+		err = tx.QueryRowContext(ctx,
+			`INSERT INTO rounds (club_id, month, season_id, picker_id) VALUES (?1, ?2, `+season+`, ?3) RETURNING id`,
+			clubID, month, choose(ids)).Scan(&id)
 	} else {
-		row = tx.QueryRowContext(ctx,
+		err = tx.QueryRowContext(ctx,
 			`INSERT INTO rounds (club_id, month, season_id, is_final, theme, phase, voting_due_at)
 			 SELECT id, ?2, `+season+`, 1, ?3, 'voting', datetime(?4, '+' || voting_days || ' days') FROM clubs WHERE id = ?1
-			 RETURNING `+roundCols,
-			clubID, month, finalTheme, now.UTC().Format(sqliteTime))
+			 RETURNING id`,
+			clubID, month, finalTheme, now.UTC().Format(sqliteTime)).Scan(&id)
 	}
-	r, err := scanRound(row)
 	switch err = ruleError(err, ErrNotFound); {
 	case errors.Is(err, ErrSeasonIncomplete):
 		return domain.Round{}, ErrNoPlayers // nobody to pick, yet nobody has picked
 	case err != nil:
+		return domain.Round{}, err
+	}
+	r, err := getRound(ctx, tx, `club_id = ? AND id = ?`, clubID, id)
+	if err != nil {
 		return domain.Round{}, err
 	}
 	return r, tx.Commit()
@@ -179,39 +182,19 @@ func (s *Rounds) Season(ctx context.Context, clubID int64) (SeasonProgress, erro
 }
 
 func getRound(ctx context.Context, q queryer, where string, args ...any) (domain.Round, error) {
-	r, err := scanRound(q.QueryRowContext(ctx, `SELECT `+roundCols+` FROM rounds WHERE `+where, args...))
+	var r domain.Round
+	var due, closed sql.NullString
+	err := q.QueryRowContext(ctx, `SELECT `+roundCols+` FROM round_details WHERE `+where, args...).Scan(
+		&r.ID, &r.ClubID, &r.Month, &r.Season, &r.IsFinal, &r.PickerID, &r.PickerName, &r.Theme, &r.Phase, &due, &closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Round{}, ErrNotFound
 	}
+	if err != nil {
+		return domain.Round{}, err
+	}
+	if r.DueAt, err = parseNullTime(due); err != nil {
+		return domain.Round{}, err
+	}
+	r.ClosedAt, err = parseNullTime(closed)
 	return r, err
-}
-
-func scanRound(row interface{ Scan(...any) error }) (domain.Round, error) {
-	var r domain.Round
-	var phase, created string
-	var subDue, voteDue, closed sql.NullString
-	if err := row.Scan(&r.ID, &r.ClubID, &r.Month, &r.Season, &r.IsFinal, &r.PickerID, &r.Theme,
-		&phase, &subDue, &voteDue, &created, &closed); err != nil {
-		return domain.Round{}, err
-	}
-	r.Phase = domain.Phase(phase)
-
-	var err error
-	if r.CreatedAt, err = parseTime(created); err != nil {
-		return domain.Round{}, err
-	}
-	for _, f := range []struct {
-		in  sql.NullString
-		out **time.Time
-	}{{subDue, &r.SubmissionsDueAt}, {voteDue, &r.VotingDueAt}, {closed, &r.ClosedAt}} {
-		if !f.in.Valid {
-			continue
-		}
-		t, err := parseTime(f.in.String)
-		if err != nil {
-			return domain.Round{}, err
-		}
-		*f.out = &t
-	}
-	return r, nil
 }

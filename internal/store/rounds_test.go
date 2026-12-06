@@ -66,7 +66,7 @@ func TestRoundsCreate(t *testing.T) {
 	require.Equal(t, 1, r.Season)
 	require.Equal(t, domain.PhaseThemePending, r.Phase)
 	require.Empty(t, r.Theme)
-	require.Nil(t, r.SubmissionsDueAt)
+	require.Nil(t, r.DueAt)
 	require.Equal(t, e.club.ID, r.ClubID)
 
 	_, err = e.rounds.Create(ctx, e.club.ID, "2026-04", t0, first)
@@ -153,8 +153,8 @@ func TestRoundsSetTheme(t *testing.T) {
 	require.Equal(t, domain.PhaseSubmitting, got.Phase)
 	require.Equal(t, "Rain", got.Theme)
 	wantDue := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
-	require.NotNil(t, got.SubmissionsDueAt)
-	require.True(t, got.SubmissionsDueAt.Equal(wantDue), "due = %v, want %v", got.SubmissionsDueAt, wantDue)
+	require.NotNil(t, got.DueAt)
+	require.True(t, got.DueAt.Equal(wantDue), "due = %v, want %v", got.DueAt, wantDue)
 
 	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, sam.ID, "Sun", now), ErrWrongPhase, "second SetTheme")
 }

@@ -82,13 +82,3 @@ func (s *Service) SubmitSong(ctx context.Context, clubID, roundID, playerID int6
 		Artist: artist, Title: title, URL: finalURL, URLService: service, LinkSource: source, ExternalID: externalID, Note: note, SongKey: key,
 	}, s.now())
 }
-
-// DeleteSubmission removes a submission by ID.
-func (s *Service) DeleteSubmission(ctx context.Context, clubID, roundID, submissionID int64) error {
-	return s.subs.Delete(ctx, clubID, roundID, submissionID)
-}
-
-// ListSubmissions returns all submissions for a round.
-func (s *Service) ListSubmissions(ctx context.Context, clubID, roundID int64) ([]domain.Submission, error) {
-	return s.subs.List(ctx, clubID, roundID)
-}

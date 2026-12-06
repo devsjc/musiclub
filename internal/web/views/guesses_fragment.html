@@ -6,8 +6,8 @@
   {{$form := $.Data.Guesses}}
   {{$club := $.Club}}
   {{$roundMonth := $.Data.Month}}
-  {{$players := $.Data.BallotView.Players}}
-  {{range $.Data.BallotView.Submissions}}
+  {{$players := $.Data.Players}}
+  {{range $.Data.Songs}}
     {{if ne .PlayerID $player.ID}}
     {{$selectName := printf "guess_%d" .ID}}
     {{$currentSelection := index $form $selectName}}

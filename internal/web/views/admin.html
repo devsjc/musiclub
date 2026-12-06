@@ -7,13 +7,13 @@
 {{with .Data.Round}}
 <p><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}">{{.Month}}</a> · {{.Phase}}</p>
 {{if eq .Stage "theme"}}
-<p>Waiting on <strong>{{.Picker.Name}}</strong> to pick a theme.</p>
+<p>Waiting on <strong>{{.PickerName}}</strong> to pick a theme.</p>
 <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/theme">
   <input type="text" name="theme" placeholder="Theme" maxlength="100" required>
   <button>Set it for them</button>
 </form>
 {{else}}
-{{if .IsFinal}}<p><strong>{{.Theme}}</strong>: the final of season {{.Season}}</p>{{else}}<p>Theme: <strong>{{.Theme}}</strong> (picked by {{.Picker.Name}})</p>{{end}}
+{{if .IsFinal}}<p><strong>{{.Theme}}</strong>: the final of season {{.Season}}</p>{{else}}<p>Theme: <strong>{{.Theme}}</strong> (picked by {{.PickerName}})</p>{{end}}
 
 {{if .AdminNext}}
 <form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/advance">
@@ -29,7 +29,7 @@
   <tr><th>Player</th><th></th></tr>
   {{range $.Data.Submissions}}
   <tr>
-    <td>{{.PlayerName}}</td>
+    <td>{{.Submitter}}</td>
     <td>
       {{if ne $.Data.Round.Phase "review"}}
       <form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{$.Data.Round.Month}}/submissions/{{.ID}}/delete" onsubmit="return confirm('Delete this submission?');">
