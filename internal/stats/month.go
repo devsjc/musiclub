@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"musiclub/internal/db"
 	"musiclub/internal/domain"
 )
 
@@ -28,7 +29,7 @@ func (s *Store) MonthSummary(ctx context.Context, roundID int64) (RoundSummary, 
 }
 
 func (s *Store) roundPoints(ctx context.Context, roundID int64) ([]PlayerPoints, error) {
-	return query(ctx, s.db, func(r *sql.Rows, p *PlayerPoints) error {
+	return db.Query(ctx, s.db, func(r *sql.Rows, p *PlayerPoints) error {
 		return r.Scan(&p.PlayerID, &p.Name, &p.Total, &p.FavoriteVotes, &p.BestFitVotes, &p.FavoriteWins, &p.BestFitWins, &p.Trendsetter)
 	}, `SELECT p.id, p.name, SUM(e.points) AS total,
 		       COALESCE(SUM(e.points) FILTER (WHERE e.kind = 'favorite_vote'), 0),
@@ -43,7 +44,7 @@ func (s *Store) roundPoints(ctx context.Context, roundID int64) ([]PlayerPoints,
 }
 
 func (s *Store) roundQuotes(ctx context.Context, roundID int64) ([]QuoteView, error) {
-	return query(ctx, s.db, func(r *sql.Rows, q *QuoteView) error {
+	return db.Query(ctx, s.db, func(r *sql.Rows, q *QuoteView) error {
 		return r.Scan(&q.Quote.ID, &q.Quote.RoundID, &q.Quote.Category, &q.Quote.SubmissionID,
 			&q.Quote.BallotID, &q.Quote.Quote, &q.Quote.Position, &q.SubmitterName, &q.VoterName)
 	}, `SELECT q.id, q.round_id, q.category, q.submission_id, q.ballot_id, q.quote, q.position,
@@ -58,7 +59,7 @@ func (s *Store) roundQuotes(ctx context.Context, roundID int64) ([]QuoteView, er
 }
 
 func (s *Store) roundSongs(ctx context.Context, roundID int64) ([]SongReveal, error) {
-	return query(ctx, s.db, func(r *sql.Rows, v *SongReveal) error {
+	return db.Query(ctx, s.db, func(r *sql.Rows, v *SongReveal) error {
 		return r.Scan(&v.SubmitterName, &v.Submission.ID, &v.Submission.PlayerID, &v.Submission.Artist,
 			&v.Submission.Title, &v.Submission.URL, &v.Submission.Note)
 	}, `SELECT p.name, s.id, s.player_id, s.artist, s.title, s.url, COALESCE(s.note, '')
@@ -72,7 +73,7 @@ func (s *Store) roundWinners(ctx context.Context, roundID int64) (Winners, error
 		category string
 		WinnerView
 	}
-	rows, err := query(ctx, s.db, func(r *sql.Rows, v *row) error {
+	rows, err := db.Query(ctx, s.db, func(r *sql.Rows, v *row) error {
 		return r.Scan(&v.category, &v.Votes, &v.SubmitterName, &v.Submission.ID, &v.Submission.PlayerID,
 			&v.Submission.Artist, &v.Submission.Title)
 	}, `SELECT w.category, w.votes, p.name, s.id, s.player_id, s.artist, s.title

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"musiclub/internal/db"
 	"musiclub/internal/domain"
 )
 
@@ -47,29 +48,12 @@ func (q *Quotes) Missing(ctx context.Context, clubID, roundID int64) (bool, erro
 }
 
 func (q *Quotes) List(ctx context.Context, clubID, roundID int64) ([]domain.FeaturedQuote, error) {
-	rows, err := q.db.QueryContext(ctx,
+	return db.Query(ctx, q.db, func(r *sql.Rows, f *domain.FeaturedQuote) error {
+		return r.Scan(&f.ID, &f.RoundID, &f.Category, &f.SubmissionID, &f.BallotID, &f.Quote, &f.Position)
+	},
 		`SELECT q.id, q.round_id, q.category, q.submission_id, q.ballot_id, q.quote, q.position
 		 FROM featured_quotes q
 		 JOIN rounds r ON r.id = q.round_id
 		 WHERE q.round_id = ? AND r.club_id = ?
 		 ORDER BY q.category, q.position`, roundID, clubID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []domain.FeaturedQuote
-	for rows.Next() {
-		var fq domain.FeaturedQuote
-		var bid sql.NullInt64
-		if err := rows.Scan(&fq.ID, &fq.RoundID, &fq.Category, &fq.SubmissionID, &bid, &fq.Quote, &fq.Position); err != nil {
-			return nil, err
-		}
-		if bid.Valid {
-			id := bid.Int64
-			fq.BallotID = &id
-		}
-		out = append(out, fq)
-	}
-	return out, rows.Err()
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"musiclub/internal/db"
 )
 
 // Audio holds downloaded songs. 0004_audio.sql decides which are wanted, when
@@ -20,23 +22,11 @@ type WantedAudio struct {
 
 // Wanted returns the songs still to be downloaded.
 func (s *Audio) Wanted(ctx context.Context) ([]WantedAudio, error) {
-	rows, err := s.db.QueryContext(ctx,
+	return db.Query(ctx, s.db, func(r *sql.Rows, w *WantedAudio) error {
+		return r.Scan(&w.SubmissionID, &w.URL)
+	},
 		`SELECT submission_id, url FROM audio_wanted
 		  WHERE submission_id NOT IN (SELECT submission_id FROM audio) ORDER BY submission_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []WantedAudio
-	for rows.Next() {
-		var w WantedAudio
-		if err := rows.Scan(&w.SubmissionID, &w.URL); err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
 }
 
 // Save stores a downloaded song. It does nothing if the song stopped being
@@ -51,21 +41,14 @@ func (s *Audio) Save(ctx context.Context, w WantedAudio, data []byte) error {
 
 // Playable returns the IDs of the songs that can be played in the round now.
 func (s *Audio) Playable(ctx context.Context, roundID int64) (map[int64]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT submission_id FROM playable WHERE round_id = ?`, roundID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
+	ids, err := db.Query(ctx, s.db, func(r *sql.Rows, id *int64) error {
+		return r.Scan(id)
+	}, `SELECT submission_id FROM playable WHERE round_id = ?`, roundID)
 	out := map[int64]bool{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
+	for _, id := range ids {
 		out[id] = true
 	}
-	return out, rows.Err()
+	return out, err
 }
 
 // Get returns a song's audio, or ErrNotFound if it can't be played in the round now.

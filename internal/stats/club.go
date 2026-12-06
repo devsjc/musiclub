@@ -3,11 +3,13 @@ package stats
 import (
 	"context"
 	"database/sql"
+
+	"musiclub/internal/db"
 )
 
 // Seasons returns the club's seasons, newest (the open one) first.
 func (s *Store) Seasons(ctx context.Context, clubID int64) ([]Season, error) {
-	return query(ctx, s.db, func(r *sql.Rows, v *Season) error {
+	return db.Query(ctx, s.db, func(r *sql.Rows, v *Season) error {
 		return r.Scan(&v.ID, &v.Number, &v.Closed, &v.FinalMonth)
 	}, `SELECT n.id, n.number, n.closed_at IS NOT NULL, COALESCE(r.month, '')
 		  FROM seasons n LEFT JOIN rounds r ON r.season_id = n.id AND r.is_final AND r.phase = 'closed'
@@ -23,14 +25,14 @@ func (s *Store) ClubStats(ctx context.Context, clubID, seasonID int64) (ClubStat
 		return cs, err
 	}
 
-	cs.MatrixPlayers, err = query(ctx, s.db, func(r *sql.Rows, h *PlayerMatrixHeader) error {
+	cs.MatrixPlayers, err = db.Query(ctx, s.db, func(r *sql.Rows, h *PlayerMatrixHeader) error {
 		return r.Scan(&h.ID, &h.Name)
 	}, `SELECT id, name FROM players WHERE club_id = ? ORDER BY name`, clubID)
 	if err != nil {
 		return cs, err
 	}
 
-	cs.Leaderboard, err = query(ctx, s.db, func(r *sql.Rows, l *LeaderboardRow) error {
+	cs.Leaderboard, err = db.Query(ctx, s.db, func(r *sql.Rows, l *LeaderboardRow) error {
 		return r.Scan(&l.PlayerID, &l.Name, &l.TotalPoints, &l.RoundsPlayed, &l.AvgPerRound)
 	}, `SELECT player_id, name, SUM(total_points) AS points, SUM(rounds_played) AS played,
 		       COALESCE(1.0 * SUM(total_points) / NULLIF(SUM(rounds_played), 0), 0.0)
@@ -41,7 +43,7 @@ func (s *Store) ClubStats(ctx context.Context, clubID, seasonID int64) (ClubStat
 		return cs, err
 	}
 
-	cs.Honours, err = query(ctx, s.db, func(r *sql.Rows, h *HonourRow) error {
+	cs.Honours, err = db.Query(ctx, s.db, func(r *sql.Rows, h *HonourRow) error {
 		return r.Scan(&h.PlayerID, &h.Name, &h.FavoriteWins, &h.BestFitWins, &h.OverallWins, &h.SeasonWins, &h.Trendsetter)
 	}, `SELECT player_id, name, SUM(favorite_wins), SUM(best_fit_wins), SUM(overall_wins), SUM(season_wins), SUM(trendsetter)
 		  FROM player_totals WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2)
@@ -63,7 +65,7 @@ func (s *Store) ClubStats(ctx context.Context, clubID, seasonID int64) (ClubStat
 		guesser, submitter int64
 		pct                float64
 	}
-	cells, err := query(ctx, s.db, func(r *sql.Rows, c *cell) error {
+	cells, err := db.Query(ctx, s.db, func(r *sql.Rows, c *cell) error {
 		return r.Scan(&c.guesser, &c.submitter, &c.pct)
 	}, `SELECT guesser_id, submitter_id, 100.0 * SUM(correct) / COUNT(*)
 		  FROM guess_results WHERE `+scope+` = ?
@@ -96,7 +98,7 @@ func (s *Store) PlayerProfile(ctx context.Context, clubID, playerID int64) (Play
 	}
 	p.Honours.PlayerID, p.Honours.Name = p.Player.ID, p.Player.Name
 
-	p.Songs, err = query(ctx, s.db, func(r *sql.Rows, v *PlayerSongReveal) error {
+	p.Songs, err = db.Query(ctx, s.db, func(r *sql.Rows, v *PlayerSongReveal) error {
 		return r.Scan(&v.Month, &v.Title, &v.Artist, &v.URL)
 	}, `SELECT r.month, s.title, s.artist, s.url
 		  FROM submissions s JOIN rounds r ON r.id = s.round_id

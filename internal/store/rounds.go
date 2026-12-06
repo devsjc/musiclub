@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"musiclub/internal/db"
 	"musiclub/internal/domain"
 )
 
@@ -126,29 +127,13 @@ func (s *Rounds) Current(ctx context.Context, clubID int64) (domain.Round, error
 	return getRound(ctx, s.db, `club_id = ? AND phase <> 'closed'`, clubID)
 }
 
-type queryer interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 // stillToPick returns the IDs of the club's active players who haven't picked a
 // theme this season.
-func stillToPick(ctx context.Context, q queryer, clubID int64) ([]int64, error) {
-	rows, err := q.QueryContext(ctx, `SELECT player_id FROM still_to_pick WHERE club_id = ? ORDER BY player_id`, clubID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+func stillToPick(ctx context.Context, q db.Queryer, clubID int64) ([]int64, error) {
+	return db.Query(ctx, q, func(r *sql.Rows, id *int64) error {
+		return r.Scan(id)
+	},
+		`SELECT player_id FROM still_to_pick WHERE club_id = ? ORDER BY player_id`, clubID)
 }
 
 // SeasonProgress is the club's open season.
@@ -166,35 +151,24 @@ func (s *Rounds) Season(ctx context.Context, clubID int64) (SeasonProgress, erro
 		   FROM seasons WHERE club_id = ? AND closed_at IS NULL`, clubID).Scan(&p.Number, &p.Started); err != nil {
 		return p, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT name FROM still_to_pick WHERE club_id = ? ORDER BY name`, clubID)
-	if err != nil {
-		return p, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return p, err
-		}
-		p.ToPick = append(p.ToPick, name)
-	}
-	return p, rows.Err()
+	var err error
+	p.ToPick, err = db.Query(ctx, s.db, func(r *sql.Rows, name *string) error {
+		return r.Scan(name)
+	}, `SELECT name FROM still_to_pick WHERE club_id = ? ORDER BY name`, clubID)
+	return p, err
 }
 
-func getRound(ctx context.Context, q queryer, where string, args ...any) (domain.Round, error) {
-	var r domain.Round
-	var due, closed sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT `+roundCols+` FROM round_details WHERE `+where, args...).Scan(
-		&r.ID, &r.ClubID, &r.Month, &r.Season, &r.IsFinal, &r.PickerID, &r.PickerName, &r.Theme, &r.Phase, &due, &closed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Round{}, ErrNotFound
-	}
-	if err != nil {
-		return domain.Round{}, err
-	}
-	if r.DueAt, err = parseNullTime(due); err != nil {
-		return domain.Round{}, err
-	}
-	r.ClosedAt, err = parseNullTime(closed)
-	return r, err
+func getRound(ctx context.Context, q db.Queryer, where string, args ...any) (domain.Round, error) {
+	return queryOne(ctx, q, func(rows *sql.Rows, r *domain.Round) error {
+		var due, closed sql.NullString
+		err := rows.Scan(&r.ID, &r.ClubID, &r.Month, &r.Season, &r.IsFinal, &r.PickerID, &r.PickerName, &r.Theme, &r.Phase, &due, &closed)
+		if err != nil {
+			return err
+		}
+		if r.DueAt, err = parseNullTime(due); err != nil {
+			return err
+		}
+		r.ClosedAt, err = parseNullTime(closed)
+		return err
+	}, `SELECT `+roundCols+` FROM round_details WHERE `+where, args...)
 }
