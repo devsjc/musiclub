@@ -35,6 +35,8 @@ func TestFinalFlow(t *testing.T) {
 		require.Contains(t, rec.Body.String(), "</html>", "%s rendered fully", path)
 	}
 
+	require.Contains(t, e.do("GET", "/c/friends/admin", &sam, c, nil).Body.String(), "Advance to review", "an admin can cut the final short")
+
 	// The favourites are up; you can't choose your own.
 	option := func(i int) string { return fmt.Sprintf(`<option value="%d">`, subs[i].ID) }
 	body := e.do("GET", page, &sam, c, nil).Body.String()

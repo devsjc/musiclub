@@ -86,7 +86,7 @@ func (s *Server) roundView(ctx context.Context, r domain.Round) (roundView, erro
 	switch v.Stage {
 	case stageSubmit:
 		v.AdminNext = "Advance to voting"
-	case stageVote:
+	case stageVote, stageFinal:
 		v.AdminNext = "Advance to review"
 	}
 	return v, nil
