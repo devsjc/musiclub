@@ -22,15 +22,25 @@ type Server struct {
 	submissions *store.Submissions
 	quotes      *store.Quotes
 	finals      *store.Finals
+	media       *store.Media
 	roundSvc    *rounds.Service
 	stats       *stats.Store
 	loc         *time.Location // zone for showing deadlines and choosing the default month
+	audioDir    string         // where downloaded audio is; empty: no playback
 	sessions    sessions
 	views       map[string]*template.Template
 	mux         *http.ServeMux
 }
 
-func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *linkresolver.Resolver) *Server {
+// Option configures optional parts of a Server.
+type Option func(*Server)
+
+// WithAudioDir turns on playback of downloaded audio (DESIGN.md §5.6): songs can
+// be played from dir during voting, and admins get the download status and retry
+// controls. Without it none of that is shown.
+func WithAudioDir(dir string) Option { return func(s *Server) { s.audioDir = dir } }
+
+func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *linkresolver.Resolver, opts ...Option) *Server {
 	s := &Server{
 		db:          db,
 		clubs:       store.NewClubs(db),
@@ -39,6 +49,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 		submissions: store.NewSubmissions(db),
 		quotes:      store.NewQuotes(db),
 		finals:      store.NewFinals(db),
+		media:       store.NewMedia(db),
 		roundSvc:    rounds.New(db, resolver),
 		stats:       stats.NewStore(db),
 		loc:         loc,
@@ -66,6 +77,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 	s.mux.Handle("GET /c/{club}/rounds/{month}/submission/manual-url", s.clubRoute(s.inRound(s.handleSubmissionManualURL)))
 	s.mux.Handle("POST /c/{club}/rounds/{month}/submission", s.clubRoute(s.inRound(s.handleSubmission)))
 	s.mux.Handle("POST /c/{club}/rounds/{month}/ballot", s.clubRoute(s.inRound(s.handleBallot)))
+	s.mux.Handle("GET /c/{club}/rounds/{month}/submissions/{id}/audio", s.clubRoute(s.inRound(s.handleSubmissionAudio)))
 
 	s.mux.Handle("GET /c/{club}/admin", s.adminRoute(s.handleAdmin))
 	s.mux.Handle("POST /c/{club}/admin/players", s.adminRoute(s.handleAdminPlayers))
@@ -76,6 +88,12 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/song-keys", s.adminRoute(s.inRound(s.handleAdminSongKeys)))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/quotes", s.adminRoute(s.inRound(s.handleAdminQuotes)))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/publish", s.adminRoute(s.inRound(s.handleAdminPublish)))
+	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/audio/retry", s.adminRoute(s.inRound(s.handleAdminRetryAudio)))
+	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/submissions/{id}/audio/retry", s.adminRoute(s.inRound(s.handleAdminRetrySongAudio)))
+
+	for _, opt := range opts {
+		opt(s)
+	}
 	return s
 }
 

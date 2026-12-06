@@ -95,9 +95,13 @@ func serve(cfg config.Config) error {
 	}
 	resolver := linkresolver.NewResolver(store.NewLinkCache(database), cfg.LinkCacheTTL, provider)
 
+	var webOpts []web.Option
+	if cfg.DownloadsEnabled {
+		webOpts = append(webOpts, web.WithAudioDir(cfg.AudioDir))
+	}
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           web.NewServer(database, cfg.CookieSecret, cfg.Location, resolver).Handler(),
+		Handler:           web.NewServer(database, cfg.CookieSecret, cfg.Location, resolver, webOpts...).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -159,6 +159,7 @@ type roundPage struct {
 	Players   []domain.Player     // vote: who can be guessed
 	Guesses   url.Values          // vote: those made so far
 	Finalists []store.Finalist    // final
+	Audio     map[int64]bool      // vote, final: the songs that can be played here
 }
 
 func (s *Server) handleRound(w http.ResponseWriter, r *http.Request, round domain.Round) {
@@ -202,6 +203,12 @@ func (s *Server) fillRound(ctx context.Context, view *roundPage) (err error) {
 			return err
 		}
 		songs = len(view.Finalists) > 0
+	}
+
+	if s.audioDir != "" {
+		if view.Audio, err = s.media.ReadySubmissions(ctx, view.ClubID, view.ID); err != nil {
+			return err
+		}
 	}
 
 	player := playerFrom(ctx)

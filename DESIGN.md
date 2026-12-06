@@ -352,6 +352,7 @@ Everything club-specific lives under `/c/{club}`. Full-page routes render comple
 | POST | `/c/{club}/rounds/{month}/submission` | Create/update the current player's song (matched candidate or manual URL) |
 | GET | `/c/{club}/rounds/{month}/vote` | Ballot form (`voting`) |
 | POST | `/c/{club}/rounds/{month}/ballot` | Save ballot + guesses, or the vote in a final |
+| GET | `/c/{club}/rounds/{month}/submissions/{id}/audio` | Downloaded audio, while the round is voting (§5.6) |
 | GET | `/c/{club}/rounds/{month}/results` | Results (`closed` only; 404/redirect otherwise) |
 | GET | `/c/{club}/stats` | Leaderboard and stats for the open season, `?season=N` or `?season=all` |
 | GET | `/c/{club}/stats/players/{id}` | Per-player drill-down |
@@ -363,6 +364,8 @@ Everything club-specific lives under `/c/{club}`. Full-page routes render comple
 | POST | `/c/{club}/admin/rounds/{month}/song-keys` | Edit a submission's `song_key` (merge/split duplicates) |
 | POST | `/c/{club}/admin/rounds/{month}/quotes` | Add / remove / reorder featured quotes |
 | POST | `/c/{club}/admin/rounds/{month}/publish` | Publish: close the round |
+| POST | `/c/{club}/admin/rounds/{month}/audio/retry` | Queue the round's failed downloads again |
+| POST | `/c/{club}/admin/rounds/{month}/submissions/{id}/audio/retry` | Queue one song's download again (review page) |
 
 Club creation is deliberately **not** a web route for now: use the CLI (`musiclub club add --slug friends --name "Friday Friends"`), which keeps the exposed surface small. Easy to add a site-admin page later.
 

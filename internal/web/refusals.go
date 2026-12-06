@@ -101,4 +101,7 @@ var (
 		refuse(http.StatusConflict, "No quotes have been featured yet. Check 'Publish anyway' to proceed without quotes.", rounds.ErrQuotesNotCurated),
 		refuse(http.StatusConflict, "", store.ErrWrongPhase),
 	}
+	retryAudioRefusals = refusals{
+		refuse(http.StatusNotFound, "That song has no download to retry.", store.ErrNotFound),
+	}
 )

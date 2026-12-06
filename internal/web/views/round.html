@@ -62,6 +62,7 @@
         <strong>{{.Artist}} — {{.Title}}</strong>
         <span class="muted">({{.SubmitterName}}, for {{.Theme}})</span>
         <br><a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
+        {{if index $.Data.Audio .SubmissionID}}<audio controls preload="none" src="/c/{{$.Club.Slug}}/rounds/{{$.Data.Month}}/submissions/{{.SubmissionID}}/audio"></audio>{{end}}
       </li>
       {{else}}
       <li class="muted">No song won a round this season, so there is nothing to vote on.</li>
@@ -104,6 +105,7 @@
         <strong>{{.Artist}} — {{.Title}}</strong>
         {{if .Note}}<br><span class="muted">"{{.Note}}"</span>{{end}}
         <br><a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
+        {{if index $.Data.Audio .ID}}<audio controls preload="none" src="/c/{{$.Club.Slug}}/rounds/{{$.Data.Month}}/submissions/{{.ID}}/audio"></audio>{{end}}
       </li>
       {{end}}
     </ul>

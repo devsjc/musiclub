@@ -280,3 +280,47 @@ func TestMediaFinalPlaysTheKeptFavourites(t *testing.T) {
 	require.NoError(t, e.rounds.Publish(ctx, e.club.ID, e.final.ID, t0))
 	require.Equal(t, finalists, queued(t, m), "closing the final deletes nothing")
 }
+
+func TestMediaStatusAndRetry(t *testing.T) {
+	e := newSubs(t)
+	ctx := context.Background()
+	m := NewMedia(e.rounds.db)
+	a := submit(t, e, e.sam, "a")
+	b := submit(t, e, e.kit, "b")
+	counts := func(clubID int64) MediaCounts {
+		c, err := m.Counts(ctx, clubID, e.round.ID)
+		require.NoError(t, err)
+		return c
+	}
+
+	// a fails for good; b is waiting to be retried.
+	require.NoError(t, m.Fail(ctx, nextJob(t, m, t0), "gone", true, t0))
+	require.NoError(t, m.Fail(ctx, nextJob(t, m, t0), "429", false, t0))
+	states, err := m.States(ctx, e.club.ID, e.round.ID)
+	require.NoError(t, err)
+	require.Equal(t, map[int64]MediaState{
+		a.ID: {Status: "failed", Attempts: 1, Error: "gone"},
+		b.ID: {Status: "pending", Attempts: 1, Error: "429"},
+	}, states)
+	require.Equal(t, MediaCounts{Pending: 1, Failed: 1}, counts(e.club.ID))
+
+	// Another club sees none of it and can change none of it.
+	require.Zero(t, counts(e.other.ID))
+	require.NoError(t, m.RetryFailed(ctx, e.other.ID, e.round.ID))
+	require.ErrorIs(t, m.Retry(ctx, e.other.ID, e.round.ID, a.ID), ErrNotFound)
+	require.Equal(t, MediaCounts{Pending: 1, Failed: 1}, counts(e.club.ID))
+
+	require.NoError(t, m.RetryFailed(ctx, e.club.ID, e.round.ID))
+	j := nextJob(t, m, t0)
+	require.Equal(t, a.ID, j.SubmissionID, "queued again, and due at once")
+	require.NoError(t, m.Complete(ctx, j, t0))
+	_, ok, err := m.Next(ctx, t0)
+	require.NoError(t, err)
+	require.False(t, ok, "b was not failed, so it still waits")
+
+	require.NoError(t, m.Retry(ctx, e.club.ID, e.round.ID, b.ID))
+	require.Equal(t, b.ID, nextJob(t, m, t0).SubmissionID)
+	require.NoError(t, m.Retry(ctx, e.club.ID, e.round.ID, a.ID), "a ready song can be fetched again")
+	require.Equal(t, MediaCounts{Pending: 2}, counts(e.club.ID))
+	require.ErrorIs(t, m.Retry(ctx, e.club.ID, e.round.ID, 9999), ErrNotFound)
+}

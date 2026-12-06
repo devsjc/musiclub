@@ -117,6 +117,92 @@ func (s *Media) PlayableFile(ctx context.Context, clubID, roundID, submissionID 
 	return name, err
 }
 
+// ReadySubmissions returns which of the round's songs can be played now.
+func (s *Media) ReadySubmissions(ctx context.Context, clubID, roundID int64) (map[int64]bool, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT submission_id FROM playable WHERE club_id = ? AND round_id = ?`, clubID, roundID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// MediaState is how one song's download is going.
+type MediaState struct {
+	Status   string // pending, ready, failed or skipped
+	Attempts int    // failures so far
+	Error    string // the last one; may quote the song's link, so never show it beside a submitter
+}
+
+// roundMedia selects from the round_media view for one club's round.
+const roundMedia = ` FROM round_media m JOIN rounds r ON r.id = m.round_id WHERE r.club_id = ? AND r.id = ?`
+
+// States returns the download state of each of the round's songs that has one,
+// by submission id.
+func (s *Media) States(ctx context.Context, clubID, roundID int64) (map[int64]MediaState, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT m.submission_id, m.status, m.attempts, COALESCE(m.error, '')`+roundMedia, clubID, roundID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]MediaState{}
+	for rows.Next() {
+		var id int64
+		var st MediaState
+		if err := rows.Scan(&id, &st.Status, &st.Attempts, &st.Error); err != nil {
+			return nil, err
+		}
+		out[id] = st
+	}
+	return out, rows.Err()
+}
+
+// MediaCounts is how many of a round's downloads are in each state.
+type MediaCounts struct{ Pending, Ready, Failed, Skipped int }
+
+// Counts counts the round's downloads. Unlike States it says nothing about which
+// song is which, so it is safe to show beside the players' names.
+func (s *Media) Counts(ctx context.Context, clubID, roundID int64) (MediaCounts, error) {
+	var c MediaCounts
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FILTER (WHERE m.status = 'pending'), COUNT(*) FILTER (WHERE m.status = 'ready'),
+		        COUNT(*) FILTER (WHERE m.status = 'failed'),  COUNT(*) FILTER (WHERE m.status = 'skipped')`+roundMedia,
+		clubID, roundID).Scan(&c.Pending, &c.Ready, &c.Failed, &c.Skipped)
+	return c, err
+}
+
+// requeue puts downloads back in the queue, due now. It ends mid-condition: the
+// callers say which of the round's songs.
+const requeue = `UPDATE submission_media
+	   SET status = 'pending', attempts = 0, next_attempt_at = NULL, error = NULL, updated_at = datetime('now')
+	 WHERE submission_id IN (SELECT m.submission_id` + roundMedia + `)`
+
+// Retry queues one song's download again, whatever state it is in: including a
+// ready one whose file has gone missing.
+func (s *Media) Retry(ctx context.Context, clubID, roundID, submissionID int64) error {
+	res, err := s.db.ExecContext(ctx, requeue+` AND submission_id = ?`, clubID, roundID, submissionID)
+	if err != nil {
+		return err
+	}
+	return notFoundIfUnchanged(res)
+}
+
+// RetryFailed queues the round's failed and skipped downloads again.
+func (s *Media) RetryFailed(ctx context.Context, clubID, roundID int64) error {
+	_, err := s.db.ExecContext(ctx, requeue+` AND status IN ('failed', 'skipped')`, clubID, roundID)
+	return err
+}
+
 // truncate shortens s to at most max characters.
 func truncate(s string, max int) string {
 	if utf8.RuneCountInString(s) <= max {
