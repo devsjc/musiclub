@@ -102,23 +102,14 @@ func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
 	require.Equal(t, want, rec.Code, "body:\n%s", rec.Body)
 }
 
-func TestIndex(t *testing.T) {
+// A slug is the only thing keeping strangers out, so / must not reveal any.
+func TestIndexDoesNotListClubs(t *testing.T) {
 	e := newEnv(t)
+	e.club("secret")
 
 	rec := e.do("GET", "/", nil, domain.Club{}, nil)
-	wantStatus(t, rec, 200)
-	require.Contains(t, rec.Body.String(), "No clubs yet")
-
-	e.club("one")
-	rec = e.do("GET", "/", nil, domain.Club{}, nil)
-	wantStatus(t, rec, http.StatusFound)
-	require.Equal(t, "/c/one", rec.Header().Get("Location"))
-
-	e.club("two")
-	rec = e.do("GET", "/", nil, domain.Club{}, nil)
-	wantStatus(t, rec, 200)
-	require.Contains(t, rec.Body.String(), "/c/one")
-	require.Contains(t, rec.Body.String(), "/c/two")
+	wantStatus(t, rec, http.StatusNotFound)
+	require.NotContains(t, rec.Body.String(), "secret")
 }
 
 func TestClubMiddleware(t *testing.T) {

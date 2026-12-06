@@ -1,4 +1,4 @@
 {{define "content"}}
 <h1>{{.Title}}</h1>
-<p><a href="/">Back to start</a></p>
+{{if .Club}}<p><a href="/c/{{.Club.Slug}}">Back to start</a></p>{{end}}
 {{end}}

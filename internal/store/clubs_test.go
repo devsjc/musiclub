@@ -66,3 +66,22 @@ func TestClubsList(t *testing.T) {
 	require.Len(t, got, 2)
 	require.Equal(t, "a", got[0].Slug)
 }
+
+func TestClubsSetSlug(t *testing.T) {
+	s, ctx := newClubs(t), context.Background()
+	c, err := s.Create(ctx, "old", "Club")
+	require.NoError(t, err)
+
+	slug := NewSlug()
+	require.Len(t, slug, 32)
+	require.NotEqual(t, slug, NewSlug())
+	require.NoError(t, s.SetSlug(ctx, c.ID, slug))
+
+	got, err := s.BySlug(ctx, slug)
+	require.NoError(t, err)
+	require.Equal(t, c.ID, got.ID)
+	_, err = s.BySlug(ctx, "old")
+	require.ErrorIs(t, err, ErrNotFound)
+
+	require.ErrorIs(t, s.SetSlug(ctx, c.ID, "Bad Slug"), ErrInvalidSlug)
+}

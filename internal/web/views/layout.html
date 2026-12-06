@@ -14,7 +14,7 @@
     {{if .Player}}{{.Player.Name}}{{if .Player.IsAdmin}} · <a href="/c/{{.Club.Slug}}/admin">Admin</a>{{end}} · <a href="/c/{{.Club.Slug}}/whoami">Not you?</a>
     {{else}}<a href="/c/{{.Club.Slug}}/whoami">Who are you?</a>{{end}}
   </span>
-  {{else}}<a class="brand" href="/">Music Club</a>{{end}}
+  {{else}}<span class="brand">Music Club</span>{{end}}
 </header>
 <main>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}

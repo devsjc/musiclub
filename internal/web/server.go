@@ -49,8 +49,8 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static.FS)))
-	s.mux.HandleFunc("GET /{$}", s.handleIndex)
 
+	// Nothing may list the clubs: knowing a club's slug is what lets you in.
 	s.mux.Handle("GET /c/{club}", s.clubRoute(s.handleClubHome))
 	s.mux.Handle("GET /c/{club}/whoami", s.clubRoute(s.handleWhoami))
 	s.mux.Handle("POST /c/{club}/whoami", s.clubRoute(s.handleSetWhoami))
