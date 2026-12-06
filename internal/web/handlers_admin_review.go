@@ -1,31 +1,24 @@
 package web
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"musiclub/internal/domain"
-	"musiclub/internal/rounds"
-	"musiclub/internal/store"
 )
 
-func (s *Server) handleAdminReview(w http.ResponseWriter, r *http.Request) {
-	s.renderReview(w, r, http.StatusOK, "")
+func (s *Server) handleAdminReview(w http.ResponseWriter, r *http.Request, round domain.Round) {
+	s.renderReview(w, r, round, http.StatusOK, "")
 }
 
-func (s *Server) renderReview(w http.ResponseWriter, r *http.Request, status int, msg string) {
+// renderReview shows the review page. A round that isn't ready for review goes
+// back to its own page.
+func (s *Server) renderReview(w http.ResponseWriter, r *http.Request, round domain.Round, status int, msg string) {
 	ctx := r.Context()
 	club := clubFrom(ctx)
-	month := r.PathValue("month")
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
-
 	if round.Phase != domain.PhaseReview && round.Phase != domain.PhaseClosed {
-		http.Redirect(w, r, "/c/"+club.Slug+"/rounds/"+month, http.StatusSeeOther)
+		http.Redirect(w, r, "/c/"+club.Slug+"/rounds/"+round.Month, http.StatusSeeOther)
 		return
 	}
 
@@ -34,57 +27,44 @@ func (s *Server) renderReview(w http.ResponseWriter, r *http.Request, status int
 		s.serverError(w, r, err)
 		return
 	}
-
-	s.render(w, r, status, "review", page{
-		Title: "Review " + month,
-		Error: msg,
-		Data:  data,
-	})
+	s.render(w, r, status, "review", page{Title: "Review " + round.Month, Error: msg, Data: data})
 }
 
-func (s *Server) handleAdminSongKeys(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	club := clubFrom(ctx)
-	month := r.PathValue("month")
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
+// reviewError shows why an edit on the review page was refused.
+func (s *Server) reviewError(w http.ResponseWriter, r *http.Request, round domain.Round, err error) {
+	if status, msg, ok := reviewRefusals.match(err); ok {
+		s.renderReview(w, r, round, status, msg)
 		return
 	}
+	s.serverError(w, r, err)
+}
 
+func (s *Server) handleAdminSongKeys(w http.ResponseWriter, r *http.Request, round domain.Round) {
+	club := clubFrom(r.Context())
 	subID, err := strconv.ParseInt(r.FormValue("submission_id"), 10, 64)
 	if err != nil {
 		s.fail(w, r, http.StatusBadRequest, "Invalid submission ID")
 		return
 	}
-	key := r.FormValue("song_key")
-
-	err = s.roundSvc.SetSongKey(ctx, club.ID, round.ID, subID, key)
-	if err != nil {
-		s.reviewError(w, r, err)
+	if err := s.roundSvc.SetSongKey(r.Context(), club.ID, round.ID, subID, r.FormValue("song_key")); err != nil {
+		s.reviewError(w, r, round, err)
 		return
 	}
-
-	http.Redirect(w, r, "/c/"+club.Slug+"/admin/rounds/"+month+"/review", http.StatusSeeOther)
+	http.Redirect(w, r, "/c/"+club.Slug+"/admin/rounds/"+round.Month+"/review", http.StatusSeeOther)
 }
 
-func (s *Server) handleAdminQuotes(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAdminQuotes(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	ctx := r.Context()
 	club := clubFrom(ctx)
-	month := r.PathValue("month")
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
 
-	action := r.FormValue("action")
-	if action == "delete" {
+	if r.FormValue("action") == "delete" {
 		quoteID, err := strconv.ParseInt(r.FormValue("quote_id"), 10, 64)
 		if err != nil {
 			s.fail(w, r, http.StatusBadRequest, "Invalid quote ID")
 			return
 		}
 		if err := s.roundSvc.DeleteFeaturedQuote(ctx, club.ID, round.ID, quoteID); err != nil {
-			s.reviewError(w, r, err)
+			s.reviewError(w, r, round, err)
 			return
 		}
 	} else {
@@ -94,55 +74,30 @@ func (s *Server) handleAdminQuotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cat := domain.QuoteCategory(strings.TrimSpace(r.FormValue("category")))
-		quote := r.FormValue("quote")
 		var ballotID *int64
 		if bID, err := strconv.ParseInt(r.FormValue("ballot_id"), 10, 64); err == nil && bID > 0 {
 			ballotID = &bID
 		}
-
-		if err := s.roundSvc.AddFeaturedQuote(ctx, club.ID, round.ID, subID, cat, ballotID, quote); err != nil {
-			s.reviewError(w, r, err)
+		if err := s.roundSvc.AddFeaturedQuote(ctx, club.ID, round.ID, subID, cat, ballotID, r.FormValue("quote")); err != nil {
+			s.reviewError(w, r, round, err)
 			return
 		}
 	}
-
-	http.Redirect(w, r, "/c/"+club.Slug+"/admin/rounds/"+month+"/review", http.StatusSeeOther)
+	http.Redirect(w, r, "/c/"+club.Slug+"/admin/rounds/"+round.Month+"/review", http.StatusSeeOther)
 }
 
-func (s *Server) handleAdminPublish(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAdminPublish(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	ctx := r.Context()
 	club := clubFrom(ctx)
-	month := r.PathValue("month")
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
-
 	force := r.FormValue("confirm_uncurated") == "1"
 	err := s.roundSvc.Publish(ctx, club.ID, round.ID, force)
-	switch {
-	case err == nil:
-		http.Redirect(w, r, "/c/"+club.Slug+"/rounds/"+month+"/results", http.StatusSeeOther)
-	case errors.Is(err, rounds.ErrQuotesNotCurated):
-		s.renderReview(w, r, http.StatusConflict, "No quotes have been featured yet. Check 'Publish anyway' to proceed without quotes.")
-	case errors.Is(err, store.ErrWrongPhase):
-		s.renderReview(w, r, http.StatusConflict, err.Error())
-	default:
-		s.serverError(w, r, err)
+	if err == nil {
+		http.Redirect(w, r, "/c/"+club.Slug+"/rounds/"+round.Month+"/results", http.StatusSeeOther)
+		return
 	}
-}
-
-// reviewError shows why an edit on the review page was refused.
-func (s *Server) reviewError(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, store.ErrWrongPhase):
-		s.renderReview(w, r, http.StatusConflict, err.Error())
-	case errors.Is(err, store.ErrNotFound),
-		errors.Is(err, store.ErrNotAWinner),
-		errors.Is(err, rounds.ErrSongKeyRequired),
-		errors.Is(err, rounds.ErrQuoteRequired):
-		s.renderReview(w, r, http.StatusUnprocessableEntity, err.Error())
-	default:
-		s.serverError(w, r, err)
+	if status, msg, ok := publishRefusals.match(err); ok {
+		s.renderReview(w, r, round, status, msg)
+		return
 	}
+	s.serverError(w, r, err)
 }

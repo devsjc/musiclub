@@ -14,30 +14,67 @@ import (
 	"musiclub/internal/store"
 )
 
-// roundView is a round plus what its templates need to know about it.
+// The stage of a round is what its page shows; the phase and whether it is a
+// final decide it. Templates switch on the stage alone.
+const (
+	stageTheme  = "theme"
+	stageSubmit = "submit"
+	stageVote   = "vote"
+	stageFinal  = "final"
+	stageReview = "review"
+	stageClosed = "closed"
+)
+
+// deadlineLayout is how deadlines are shown, in the configured zone.
+const deadlineLayout = "Mon 2 Jan, 15:04"
+
+func stageOf(r domain.Round) string {
+	switch {
+	case r.Phase == domain.PhaseThemePending:
+		return stageTheme
+	case r.Phase == domain.PhaseSubmitting:
+		return stageSubmit
+	case r.Phase == domain.PhaseVoting && r.IsFinal:
+		return stageFinal
+	case r.Phase == domain.PhaseVoting:
+		return stageVote
+	case r.Phase == domain.PhaseReview:
+		return stageReview
+	}
+	return stageClosed
+}
+
+// roundView is a round plus everything its templates need to show it: the
+// stage, the wording for it, and what this viewer may do.
 type roundView struct {
 	domain.Round
+	Stage          string        // see stageOf
 	Picker         domain.Player // zero for a final
 	ViewerIsPicker bool
 	CanSetTheme    bool   // the viewer is the picker or an admin
+	CanReview      bool   // the viewer is an admin and the round is ready to review
+	AdminNext      string // the admin's button to move the round on; empty if there is none
+	Summary        string // the round's state in a line, for the club's home page
 	SubmissionsDue string // formatted in the configured zone; empty until set
 	Left           string // time left in the current phase, e.g. "3 days left"; empty if it has no deadline
 }
 
 func (s *Server) roundView(ctx context.Context, r domain.Round) (roundView, error) {
-	v := roundView{Round: r}
+	v := roundView{Round: r, Stage: stageOf(r)}
 	if !r.IsFinal {
-		var err error
-		if v.Picker, err = s.players.Get(ctx, r.ClubID, r.PickerID); err != nil {
+		picker, err := s.players.Get(ctx, r.ClubID, r.PickerID)
+		if err != nil {
 			return roundView{}, err
 		}
+		v.Picker = picker
 	}
 	if p := playerFrom(ctx); p != nil {
 		v.ViewerIsPicker = p.ID == r.PickerID
 		v.CanSetTheme = v.ViewerIsPicker || p.IsAdmin
+		v.CanReview = p.IsAdmin && v.Stage == stageReview
 	}
 	if r.SubmissionsDueAt != nil {
-		v.SubmissionsDue = r.SubmissionsDueAt.In(s.loc).Format("Mon 2 Jan, 15:04")
+		v.SubmissionsDue = r.SubmissionsDueAt.In(s.loc).Format(deadlineLayout)
 	}
 	switch {
 	case r.Phase == domain.PhaseSubmitting && r.SubmissionsDueAt != nil:
@@ -45,21 +82,60 @@ func (s *Server) roundView(ctx context.Context, r domain.Round) (roundView, erro
 	case r.Phase == domain.PhaseVoting && r.VotingDueAt != nil:
 		v.Left = countdown(time.Now(), *r.VotingDueAt)
 	}
+	v.Summary = summaryOf(v)
+	switch v.Stage {
+	case stageSubmit:
+		v.AdminNext = "Advance to voting"
+	case stageVote:
+		v.AdminNext = "Advance to review"
+	}
 	return v, nil
 }
 
-// roundByMonth loads the round named in the path, writing a 404 if there isn't one.
-func (s *Server) roundByMonth(w http.ResponseWriter, r *http.Request) (domain.Round, bool) {
-	round, err := s.rounds.ByMonth(r.Context(), clubFrom(r.Context()).ID, r.PathValue("month"))
-	if errors.Is(err, store.ErrNotFound) {
-		s.fail(w, r, http.StatusNotFound, "No such round.")
-		return domain.Round{}, false
+// summaryOf is the round's state as a line for the club's home page. The
+// template adds any countdown and the full stop.
+func summaryOf(v roundView) string {
+	switch v.Stage {
+	case stageTheme:
+		if v.ViewerIsPicker {
+			return "it's your turn to pick the theme"
+		}
+		return "waiting on " + v.Picker.Name + " to pick a theme"
+	case stageSubmit:
+		return v.Theme + ". Submissions are open"
+	case stageVote, stageFinal:
+		return v.Theme + ". Voting is open"
+	case stageReview:
+		return v.Theme + ". Voting is closed and results are coming soon"
 	}
-	if err != nil {
-		s.serverError(w, r, err)
-		return domain.Round{}, false
+	return v.Theme
+}
+
+// inRound loads the round named in the path for h, or writes a 404 if there
+// isn't one.
+func (s *Server) inRound(h func(http.ResponseWriter, *http.Request, domain.Round)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		round, err := s.rounds.ByMonth(r.Context(), clubFrom(r.Context()).ID, r.PathValue("month"))
+		if errors.Is(err, store.ErrNotFound) {
+			s.fail(w, r, http.StatusNotFound, "No such round.")
+			return
+		}
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		h(w, r, round)
 	}
-	return round, true
+}
+
+// requirePlayer returns the current player, or sends the visitor to say who they are.
+func (s *Server) requirePlayer(w http.ResponseWriter, r *http.Request) (*domain.Player, bool) {
+	p := playerFrom(r.Context())
+	if p == nil {
+		http.Redirect(w, r, clubPath(r.Context(), "/whoami"), http.StatusSeeOther)
+		return nil, false
+	}
+	return p, true
 }
 
 // songForm is the submission form's fields: the viewer's saved song, or what
@@ -78,13 +154,14 @@ type statusView struct {
 	People   []store.CheckItem // names and ticks, never songs
 }
 
-// ballotView holds the data for the voting phase form.
+// ballotView holds the data for the voting stage's form.
 type ballotView struct {
 	Submissions []domain.Submission
 	Players     []domain.Player // submitters who can be guessed
 	Ballot      *domain.Ballot  // nil if the viewer hasn't voted yet
 	VotingOpen  bool            // false if the deadline passed
 	VotingDue   string
+	Panel       string // what the viewer sees: signin, cast, form, missed, or empty for nothing to vote on
 }
 
 // finalView holds the data for voting in a final.
@@ -94,46 +171,24 @@ type finalView struct {
 	Voted      bool
 	VotingOpen bool // false if the deadline passed
 	VotingDue  string
-}
-
-// finalView builds the voting part of a final's page.
-func (s *Server) finalView(ctx context.Context, round domain.Round) (*finalView, error) {
-	v := &finalView{
-		VotingOpen: time.Now().Before(*round.VotingDueAt),
-		VotingDue:  round.VotingDueAt.In(s.loc).Format("Mon 2 Jan, 15:04"),
-	}
-	var err error
-	if v.Finalists, err = s.finals.List(ctx, round.ClubID, round.ID); err != nil {
-		return nil, err
-	}
-	if player := playerFrom(ctx); player != nil {
-		for _, f := range v.Finalists {
-			v.CanVote = v.CanVote || f.PlayerID != player.ID
-		}
-		v.Voted, err = s.finals.HasVoted(ctx, round.ClubID, round.ID, player.ID)
-	}
-	return v, err
+	Panel      string // what the viewer sees: signin, cast, form, own (all theirs) or empty
 }
 
 // roundPage is what the round page template renders.
 type roundPage struct {
 	roundView
 	Form       songForm
-	SubmitOpen bool        // the submitting phase is still within its deadline
-	Status     *statusView // checklist for the submitting and voting phases
+	SongPanel  string // what the viewer sees of their song: signin, form, saved or missed
+	SubmitOpen bool   // the submitting phase is still within its deadline
+	Status     *statusView
 	BallotView *ballotView
-	FinalView  *finalView // instead of BallotView, in a final
+	FinalView  *finalView
 	Guesses    url.Values
 }
 
-func (s *Server) handleRound(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
+func (s *Server) handleRound(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	if round.Phase == domain.PhaseClosed {
-		http.Redirect(w, r, clubPath(ctx, "/rounds/"+round.Month+"/results"), http.StatusSeeOther)
+		http.Redirect(w, r, clubPath(r.Context(), "/rounds/"+round.Month+"/results"), http.StatusSeeOther)
 		return
 	}
 	s.renderRound(w, r, http.StatusOK, round, "")
@@ -153,87 +208,142 @@ func (s *Server) renderRoundForm(w http.ResponseWriter, r *http.Request, status 
 		return
 	}
 	view := roundPage{roundView: v}
-
-	if round.Phase == domain.PhaseSubmitting {
-		view.SubmitOpen = round.SubmissionsDueAt != nil && time.Now().Before(*round.SubmissionsDueAt)
-		if view.Status, err = s.statusFor(ctx, round); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		if player := playerFrom(ctx); player != nil {
-			saved, err := s.submissions.ByPlayer(ctx, round.ClubID, round.ID, player.ID)
-			switch {
-			case err == nil:
-				view.Form = songForm{Artist: saved.Artist, Title: saved.Title, URL: saved.URL, Note: saved.Note, Saved: true}
-			case !errors.Is(err, store.ErrNotFound):
-				s.serverError(w, r, err)
-				return
-			}
-		}
-		if form != nil {
-			form.Saved = view.Form.Saved
-			view.Form = *form
-		}
-	} else if round.Phase == domain.PhaseVoting && round.IsFinal {
-		if view.FinalView, err = s.finalView(ctx, round); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		if view.Status, err = s.statusFor(ctx, round); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-	} else if round.Phase == domain.PhaseVoting {
-		bv := &ballotView{
-			VotingOpen: round.VotingDueAt != nil && time.Now().Before(*round.VotingDueAt),
-		}
-		if round.VotingDueAt != nil {
-			bv.VotingDue = round.VotingDueAt.In(s.loc).Format("Mon 2 Jan, 15:04")
-		}
-		subs, err := s.submissions.List(ctx, round.ClubID, round.ID)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		bv.Submissions = subs
-
-		players, err := s.players.List(ctx, round.ClubID)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		done, err := s.submissions.Submitters(ctx, round.ClubID, round.ID)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		for _, p := range players {
-			if done[p.ID] {
-				bv.Players = append(bv.Players, p)
-			}
-		}
-
-		if view.Status, err = s.statusFor(ctx, round); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-
-		if player := playerFrom(ctx); player != nil {
-			b, err := s.ballots.ByVoter(ctx, round.ClubID, round.ID, player.ID)
-			if err == nil {
-				bv.Ballot = &b
-			} else if !errors.Is(err, store.ErrNotFound) {
-				s.serverError(w, r, err)
-				return
-			}
-		}
-		view.BallotView = bv
+	if err := s.fillRound(ctx, &view, round, playerFrom(ctx), form); err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	s.render(w, r, status, "round", page{Title: round.Month, Error: msg, Data: view})
 }
 
-// statusFor builds the checklist for the round's current phase, or nil if the
-// phase has none.
+// fillRound loads what the round page shows for the round's stage.
+func (s *Server) fillRound(ctx context.Context, view *roundPage, round domain.Round, player *domain.Player, form *songForm) (err error) {
+	switch view.Stage {
+	case stageSubmit:
+		view.SubmitOpen = round.SubmissionsDueAt != nil && time.Now().Before(*round.SubmissionsDueAt)
+		err = s.fillSong(ctx, view, round, player, form)
+	case stageFinal:
+		view.FinalView, err = s.finalView(ctx, round, player)
+	case stageVote:
+		view.BallotView, err = s.ballotView(ctx, round, player)
+	}
+	if err != nil {
+		return err
+	}
+	switch view.Stage {
+	case stageSubmit, stageVote, stageFinal:
+		view.Status, err = s.statusFor(ctx, round)
+	}
+	return err
+}
+
+// fillSong works out the viewer's song and which of the submission panels to show.
+func (s *Server) fillSong(ctx context.Context, view *roundPage, round domain.Round, player *domain.Player, form *songForm) error {
+	if player == nil {
+		view.SongPanel = "signin"
+		return nil
+	}
+	saved, err := s.submissions.ByPlayer(ctx, round.ClubID, round.ID, player.ID)
+	switch {
+	case err == nil:
+		view.Form = songForm{Artist: saved.Artist, Title: saved.Title, URL: saved.URL, Note: saved.Note, Saved: true}
+	case !errors.Is(err, store.ErrNotFound):
+		return err
+	}
+	if form != nil {
+		form.Saved = view.Form.Saved
+		view.Form = *form
+	}
+	switch {
+	case view.SubmitOpen && !view.Form.Saved:
+		view.SongPanel = "form"
+	case view.Form.Saved:
+		view.SongPanel = "saved"
+	default:
+		view.SongPanel = "missed"
+	}
+	return nil
+}
+
+// ballotView builds the voting stage's data for the viewer.
+func (s *Server) ballotView(ctx context.Context, round domain.Round, player *domain.Player) (*ballotView, error) {
+	bv := &ballotView{VotingOpen: round.VotingDueAt != nil && time.Now().Before(*round.VotingDueAt)}
+	if round.VotingDueAt != nil {
+		bv.VotingDue = round.VotingDueAt.In(s.loc).Format(deadlineLayout)
+	}
+	var err error
+	if bv.Submissions, err = s.submissions.List(ctx, round.ClubID, round.ID); err != nil {
+		return nil, err
+	}
+	players, err := s.players.List(ctx, round.ClubID)
+	if err != nil {
+		return nil, err
+	}
+	done, err := s.submissions.Submitters(ctx, round.ClubID, round.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range players {
+		if done[p.ID] {
+			bv.Players = append(bv.Players, p)
+		}
+	}
+	if player == nil {
+		bv.Panel = "signin"
+		return bv, nil
+	}
+	b, err := s.ballots.ByVoter(ctx, round.ClubID, round.ID, player.ID)
+	switch {
+	case err == nil:
+		bv.Ballot = &b
+	case !errors.Is(err, store.ErrNotFound):
+		return nil, err
+	}
+	switch {
+	case len(bv.Submissions) == 0:
+		bv.Panel = ""
+	case bv.Ballot != nil:
+		bv.Panel = "cast"
+	case bv.VotingOpen:
+		bv.Panel = "form"
+	default:
+		bv.Panel = "missed"
+	}
+	return bv, nil
+}
+
+// finalView builds the voting part of a final's page for the viewer.
+func (s *Server) finalView(ctx context.Context, round domain.Round, player *domain.Player) (*finalView, error) {
+	v := &finalView{
+		VotingOpen: time.Now().Before(*round.VotingDueAt),
+		VotingDue:  round.VotingDueAt.In(s.loc).Format(deadlineLayout),
+	}
+	var err error
+	if v.Finalists, err = s.finals.List(ctx, round.ClubID, round.ID); err != nil {
+		return nil, err
+	}
+	if player == nil {
+		v.Panel = "signin"
+		return v, nil
+	}
+	for _, f := range v.Finalists {
+		v.CanVote = v.CanVote || f.PlayerID != player.ID
+	}
+	if v.Voted, err = s.finals.HasVoted(ctx, round.ClubID, round.ID, player.ID); err != nil {
+		return nil, err
+	}
+	switch {
+	case v.Voted:
+		v.Panel = "cast"
+	case v.VotingOpen && v.CanVote:
+		v.Panel = "form"
+	case v.VotingOpen && len(v.Finalists) > 0:
+		v.Panel = "own"
+	}
+	return v, nil
+}
+
+// statusFor builds the checklist for the round's current stage, or nil if the
+// stage has none.
 func (s *Server) statusFor(ctx context.Context, round domain.Round) (*statusView, error) {
 	v := &statusView{ClubSlug: clubFrom(ctx).Slug, Month: round.Month, Phase: round.Phase}
 	switch round.Phase {
@@ -251,11 +361,7 @@ func (s *Server) statusFor(ctx context.Context, round domain.Round) (*statusView
 
 // handleRoundStatus serves the polled checklist. If the round has moved on from
 // the phase the page was rendered for, it tells HTMX to reload the whole page.
-func (s *Server) handleRoundStatus(w http.ResponseWriter, r *http.Request) {
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
+func (s *Server) handleRoundStatus(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	status, err := s.statusFor(r.Context(), round)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -269,15 +375,9 @@ func (s *Server) handleRoundStatus(w http.ResponseWriter, r *http.Request) {
 	s.renderFragment(w, r, http.StatusOK, "status", page{Data: status})
 }
 
-func (s *Server) handleSubmissionSearch(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSubmissionSearch(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	ctx := r.Context()
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
-
 	club := clubFrom(ctx)
-
 	artist := r.FormValue("artist")
 	title := r.FormValue("title")
 	note := r.FormValue("note")
@@ -299,38 +399,22 @@ func (s *Server) handleSubmissionSearch(w http.ResponseWriter, r *http.Request) 
 	s.renderFragment(w, r, http.StatusOK, "submission-candidates", page{Data: data})
 }
 
-func (s *Server) handleSubmissionManualURL(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
-	club := clubFrom(ctx)
-
-	artist := r.FormValue("artist")
-	title := r.FormValue("title")
-	note := r.FormValue("note")
-
+func (s *Server) handleSubmissionManualURL(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	data := struct {
 		ClubSlug string
 		Round    domain.Round
 		Artist   string
 		Title    string
 		Note     string
-	}{ClubSlug: club.Slug, Round: round, Artist: artist, Title: title, Note: note}
+	}{ClubSlug: clubFrom(r.Context()).Slug, Round: round, Artist: r.FormValue("artist"), Title: r.FormValue("title"), Note: r.FormValue("note")}
 
 	s.renderFragment(w, r, http.StatusOK, "submission-manual-url", page{Data: data})
 }
 
 // handleSubmission saves the current player's song for the round.
-func (s *Server) handleSubmission(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSubmission(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	ctx := r.Context()
-	player := playerFrom(ctx)
-	if player == nil {
-		http.Redirect(w, r, clubPath(ctx, "/whoami"), http.StatusSeeOther)
-		return
-	}
-	round, ok := s.roundByMonth(w, r)
+	player, ok := s.requirePlayer(w, r)
 	if !ok {
 		return
 	}
@@ -358,69 +442,52 @@ func (s *Server) handleSubmission(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	form := songForm{Artist: song.Artist, Title: song.Title, URL: song.URL, Note: song.Note}
-
 	_, err := s.roundSvc.SubmitSong(ctx, round.ClubID, round.ID, player.ID, song)
-	switch {
-	case err == nil:
+	if err == nil {
 		http.Redirect(w, r, clubPath(ctx, "/rounds/"+round.Month), http.StatusSeeOther)
-	case errors.Is(err, store.ErrWrongPhase), errors.Is(err, store.ErrDeadlinePassed):
-		s.renderRound(w, r, http.StatusConflict, round, "Submissions aren't open for this round.")
-	case errors.Is(err, store.ErrAlreadySubmitted):
-		s.renderRound(w, r, http.StatusConflict, round, "You have already submitted a song.")
-	case errors.Is(err, rounds.ErrArtistRequired),
-		errors.Is(err, rounds.ErrTitleRequired),
-		errors.Is(err, rounds.ErrSongFieldLong),
-		errors.Is(err, rounds.ErrSongUnreadable),
-		errors.Is(err, rounds.ErrNoteTooLong),
-		errors.Is(err, rounds.ErrMatchedLink),
-		errors.Is(err, linkresolver.ErrURLRequired),
-		errors.Is(err, linkresolver.ErrURLTooLong),
-		errors.Is(err, linkresolver.ErrURLInvalid):
-		s.renderRoundForm(w, r, http.StatusUnprocessableEntity, round, err.Error(), &form)
-	default:
-		s.serverError(w, r, err)
-	}
-}
-
-// handleSetTheme lets the round's picker, or an admin on their behalf, set the theme, which opens submissions.
-func (s *Server) handleSetTheme(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	player := playerFrom(ctx)
-	if player == nil {
-		http.Redirect(w, r, clubPath(ctx, "/whoami"), http.StatusSeeOther)
 		return
 	}
-	round, ok := s.roundByMonth(w, r)
+	if status, msg, ok := submitRefusals.match(err); ok {
+		s.renderRound(w, r, status, round, msg)
+		return
+	}
+	if status, msg, ok := songRefusals.match(err); ok {
+		form := songForm{Artist: song.Artist, Title: song.Title, URL: song.URL, Note: song.Note}
+		s.renderRoundForm(w, r, status, round, msg, &form)
+		return
+	}
+	s.serverError(w, r, err)
+}
+
+// handleSetTheme lets the round's picker, or an admin on their behalf, set the
+// theme, which opens submissions.
+func (s *Server) handleSetTheme(w http.ResponseWriter, r *http.Request, round domain.Round) {
+	ctx := r.Context()
+	player, ok := s.requirePlayer(w, r)
 	if !ok {
 		return
 	}
 
 	err := s.roundSvc.SetTheme(ctx, round.ClubID, round.ID, player.ID, r.FormValue("theme"))
-	switch {
-	case err == nil:
+	if err == nil {
 		http.Redirect(w, r, clubPath(ctx, "/rounds/"+round.Month), http.StatusSeeOther)
-	case errors.Is(err, store.ErrNotPicker):
-		s.fail(w, r, http.StatusForbidden, err.Error())
-	case errors.Is(err, store.ErrWrongPhase):
-		s.renderRound(w, r, http.StatusConflict, round, "The theme has already been set.")
-	case errors.Is(err, rounds.ErrThemeRequired),
-		errors.Is(err, rounds.ErrThemeTooLong):
-		s.renderRound(w, r, http.StatusUnprocessableEntity, round, err.Error())
-	default:
-		s.serverError(w, r, err)
+		return
 	}
+	if errors.Is(err, store.ErrNotPicker) {
+		s.fail(w, r, http.StatusForbidden, err.Error())
+		return
+	}
+	if status, msg, ok := themeRefusals.match(err); ok {
+		s.renderRound(w, r, status, round, msg)
+		return
+	}
+	s.serverError(w, r, err)
 }
 
 // handleBallot saves the voter's ballot and guesses, or their vote in a final.
-func (s *Server) handleBallot(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleBallot(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	ctx := r.Context()
-	player := playerFrom(ctx)
-	if player == nil {
-		http.Redirect(w, r, clubPath(ctx, "/whoami"), http.StatusSeeOther)
-		return
-	}
-	round, ok := s.roundByMonth(w, r)
+	player, ok := s.requirePlayer(w, r)
 	if !ok {
 		return
 	}
@@ -434,37 +501,25 @@ func (s *Server) handleBallot(w http.ResponseWriter, r *http.Request) {
 		submit = s.roundSvc.VoteFinal
 	}
 	err := submit(ctx, round.ClubID, round.ID, player.ID, r.Form)
-	switch {
-	case err == nil:
+	if err == nil {
 		http.Redirect(w, r, clubPath(ctx, "/rounds/"+round.Month), http.StatusSeeOther)
-	case errors.Is(err, store.ErrWrongPhase), errors.Is(err, store.ErrDeadlinePassed):
-		s.renderRound(w, r, http.StatusConflict, round, "Voting isn't open for this round.")
-	case errors.Is(err, store.ErrAlreadyVoted):
-		s.renderRound(w, r, http.StatusConflict, round, err.Error())
-	default:
-		// For other validation errors, show them on the form
-		if errors.Is(err, store.ErrInvalidBallot) {
-			s.renderRound(w, r, http.StatusUnprocessableEntity, round, err.Error())
-		} else {
-			s.serverError(w, r, err)
-		}
+		return
 	}
+	if status, msg, ok := ballotRefusals.match(err); ok {
+		s.renderRound(w, r, status, round, msg)
+		return
+	}
+	s.serverError(w, r, err)
 }
 
 // handleBallotGuesses returns the guesses fragment for HTMX.
-func (s *Server) handleBallotGuesses(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleBallotGuesses(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	ctx := r.Context()
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
-
 	subs, err := s.submissions.List(ctx, round.ClubID, round.ID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-
 	players, err := s.players.List(ctx, round.ClubID)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -488,9 +543,5 @@ func (s *Server) handleBallotGuesses(w http.ResponseWriter, r *http.Request) {
 		BallotView: &ballotView{Submissions: subs, Players: guessPlayers},
 		Guesses:    r.Form,
 	}
-
-	s.renderFragment(w, r, http.StatusOK, "guesses_fragment", page{
-		Title: round.Month,
-		Data:  view,
-	})
+	s.renderFragment(w, r, http.StatusOK, "guesses_fragment", page{Title: round.Month, Data: view})
 }

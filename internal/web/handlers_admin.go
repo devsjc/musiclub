@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"musiclub/internal/domain"
-	"musiclub/internal/rounds"
 	"musiclub/internal/store"
 )
 
@@ -38,58 +37,56 @@ func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 	view := adminView{Players: players, DefaultMonth: time.Now().In(s.loc).Format("2006-01")}
-
 	if view.Season, err = s.rounds.Season(ctx, club.ID); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	round, err := s.rounds.Current(ctx, club.ID)
-	switch {
-	case err == nil:
-		v, err := s.roundView(ctx, round)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		view.Round = &v
 
-		subs, err := s.roundSvc.ListSubmissions(ctx, club.ID, round.ID)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		names := make(map[int64]string)
-		for _, p := range players {
-			names[p.ID] = p.Name
-		}
-		for _, sub := range subs {
-			view.Submissions = append(view.Submissions, adminSubmission{
-				ID:         sub.ID,
-				PlayerName: names[sub.PlayerID],
-			})
-		}
-	case !errors.Is(err, store.ErrNotFound):
+	round, err := s.rounds.Current(ctx, club.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		s.render(w, r, status, "admin", page{Title: "Admin", Error: msg, Data: view})
+		return
+	}
+	if err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	v, err := s.roundView(ctx, round)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	view.Round = &v
+
+	subs, err := s.roundSvc.ListSubmissions(ctx, club.ID, round.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	names := make(map[int64]string, len(players))
+	for _, p := range players {
+		names[p.ID] = p.Name
+	}
+	for _, sub := range subs {
+		view.Submissions = append(view.Submissions, adminSubmission{ID: sub.ID, PlayerName: names[sub.PlayerID]})
 	}
 	s.render(w, r, status, "admin", page{Title: "Admin", Error: msg, Data: view})
 }
 
-// handleAdminStartRound kicks off the round for a month: one with a random picker, or the season's final.
+// handleAdminStartRound kicks off the round for a month: one with a random
+// picker, or the season's final.
 func (s *Server) handleAdminStartRound(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	_, err := s.roundSvc.StartRound(ctx, clubFrom(ctx).ID, strings.TrimSpace(r.FormValue("month")))
-	switch {
-	case err == nil:
+	if err == nil {
 		http.Redirect(w, r, clubPath(ctx, "/admin"), http.StatusSeeOther)
-	case errors.Is(err, rounds.ErrInvalidMonth),
-		errors.Is(err, store.ErrMonthTaken),
-		errors.Is(err, store.ErrRoundOpen),
-		errors.Is(err, store.ErrNoPlayers):
-		s.renderAdmin(w, r, http.StatusUnprocessableEntity, err.Error())
-	default:
-		s.serverError(w, r, err)
+		return
 	}
+	if status, msg, ok := startRefusals.match(err); ok {
+		s.renderAdmin(w, r, status, msg)
+		return
+	}
+	s.serverError(w, r, err)
 }
 
 // handleAdminPlayers is the single endpoint for player management; the form's
@@ -104,8 +101,7 @@ func (s *Server) handleAdminPlayers(w http.ResponseWriter, r *http.Request) {
 		_, err = s.players.Create(ctx, clubID, r.FormValue("name"), r.FormValue("is_admin") != "")
 	case "activate", "deactivate", "grant_admin", "revoke_admin":
 		var id int64
-		id, err = strconv.ParseInt(r.FormValue("player_id"), 10, 64)
-		if err != nil {
+		if id, err = strconv.ParseInt(r.FormValue("player_id"), 10, 64); err != nil {
 			err = store.ErrNotFound
 			break
 		}
@@ -124,65 +120,51 @@ func (s *Server) handleAdminPlayers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch {
-	case err == nil:
+	if err == nil {
 		http.Redirect(w, r, clubPath(ctx, "/admin"), http.StatusSeeOther)
-	case errors.Is(err, store.ErrNotFound):
-		s.renderAdmin(w, r, http.StatusNotFound, "No such player in this club.")
-	case errors.Is(err, store.ErrPlayerNameRequired),
-		errors.Is(err, store.ErrPlayerNameTooLong),
-		errors.Is(err, store.ErrPlayerNameTaken),
-		errors.Is(err, store.ErrLastAdmin):
-		s.renderAdmin(w, r, http.StatusUnprocessableEntity, err.Error())
-	default:
-		s.serverError(w, r, err)
+		return
 	}
+	if status, msg, ok := playerRefusals.match(err); ok {
+		s.renderAdmin(w, r, status, msg)
+		return
+	}
+	s.serverError(w, r, err)
 }
 
 // handleAdminAdvanceRound lets an admin force a round to advance to the next phase.
-func (s *Server) handleAdminAdvanceRound(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	club := clubFrom(ctx)
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
+func (s *Server) handleAdminAdvanceRound(w http.ResponseWriter, r *http.Request, round domain.Round) {
+	err := s.roundSvc.AdvanceRound(r.Context(), round.ClubID, round.ID)
+	if err == nil {
+		http.Redirect(w, r, clubPath(r.Context(), "/admin"), http.StatusSeeOther)
 		return
 	}
-
-	err := s.roundSvc.AdvanceRound(ctx, club.ID, round.ID)
-	switch {
-	case err == nil:
-		http.Redirect(w, r, clubPath(ctx, "/admin"), http.StatusSeeOther)
-	case errors.Is(err, store.ErrWrongPhase):
-		s.renderAdmin(w, r, http.StatusConflict, "This round cannot be advanced.")
-	default:
-		s.serverError(w, r, err)
+	if status, msg, ok := advanceRefusals.match(err); ok {
+		s.renderAdmin(w, r, status, msg)
+		return
 	}
+	s.serverError(w, r, err)
 }
 
 // handleAdminDeleteSubmission deletes a player's submission.
-func (s *Server) handleAdminDeleteSubmission(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	round, ok := s.roundByMonth(w, r)
-	if !ok {
-		return
-	}
+func (s *Server) handleAdminDeleteSubmission(w http.ResponseWriter, r *http.Request, round domain.Round) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		s.fail(w, r, http.StatusNotFound, "Invalid submission ID.")
 		return
 	}
 
-	err = s.roundSvc.DeleteSubmission(ctx, round.ClubID, round.ID, id)
+	err = s.roundSvc.DeleteSubmission(r.Context(), round.ClubID, round.ID, id)
 	switch {
 	case err == nil:
-		http.Redirect(w, r, clubPath(ctx, "/admin"), http.StatusSeeOther)
+		http.Redirect(w, r, clubPath(r.Context(), "/admin"), http.StatusSeeOther)
+		return
 	case errors.Is(err, store.ErrNotFound):
 		s.fail(w, r, http.StatusNotFound, "Submission not found.")
-	case errors.Is(err, store.ErrWrongPhase):
-		s.renderAdmin(w, r, http.StatusConflict, "Songs can't be deleted once voting is over.")
-	case errors.Is(err, store.ErrSubmissionInUse):
-		s.renderAdmin(w, r, http.StatusConflict, err.Error())
-	default:
-		s.serverError(w, r, err)
+		return
 	}
+	if status, msg, ok := deleteRefusals.match(err); ok {
+		s.renderAdmin(w, r, status, msg)
+		return
+	}
+	s.serverError(w, r, err)
 }

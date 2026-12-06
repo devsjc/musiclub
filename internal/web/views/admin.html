@@ -6,7 +6,7 @@
 {{end}}
 {{with .Data.Round}}
 <p><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}">{{.Month}}</a> · {{.Phase}}</p>
-{{if eq .Phase "theme_pending"}}
+{{if eq .Stage "theme"}}
 <p>Waiting on <strong>{{.Picker.Name}}</strong> to pick a theme.</p>
 <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/theme">
   <input type="text" name="theme" placeholder="Theme" maxlength="100" required>
@@ -15,11 +15,11 @@
 {{else}}
 {{if .IsFinal}}<p><strong>{{.Theme}}</strong>: the final of season {{.Season}}</p>{{else}}<p>Theme: <strong>{{.Theme}}</strong> (picked by {{.Picker.Name}})</p>{{end}}
 
-{{if or (eq .Phase "submitting") (eq .Phase "voting")}}
+{{if .AdminNext}}
 <form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/advance">
-  <button>{{if eq .Phase "submitting"}}Advance to voting{{else}}Advance to review{{end}}</button>
+  <button>{{.AdminNext}}</button>
 </form>
-{{else if eq .Phase "review"}}
+{{else if eq .Stage "review"}}
 <p><a href="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/review">Review &amp; Publish</a></p>
 {{end}}
 
