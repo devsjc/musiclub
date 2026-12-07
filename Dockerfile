@@ -6,8 +6,12 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/musiclub ./cmd/musiclub
 RUN mkdir /out/data
 
+# The yt-dlp binary needs zlib, which distroless lacks. Debian 12, to match it.
+FROM debian:bookworm-slim AS zlib
+
 # cc rather than static: yt-dlp needs the C library
 FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=zlib /lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libz.so.1
 # yt-dlp downloads songs, using qjs to run YouTube's JavaScript. It is the latest
 # release, as YouTube often breaks old ones: rebuild to update it. Both are x86-64.
 ADD --chmod=755 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux /usr/local/bin/yt-dlp
