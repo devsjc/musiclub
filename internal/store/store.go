@@ -1,8 +1,12 @@
 package store
 
 import (
+	"cmp"
+	"context"
 	"database/sql"
 	"time"
+
+	"musiclub/internal/db"
 )
 
 // sqliteTime is the layout produced by SQLite's datetime('now'); values are UTC.
@@ -26,4 +30,14 @@ func notFoundIfUnchanged(res sql.Result) error {
 		return err
 	}
 	return ErrNotFound
+}
+
+// queryOne is db.Query for a single row, or ErrNotFound if there is none.
+func queryOne[T any](ctx context.Context, q db.Queryer, scan func(*sql.Rows, *T) error, query string, args ...any) (T, error) {
+	rows, err := db.Query(ctx, q, scan, query, args...)
+	if err != nil || len(rows) == 0 {
+		var zero T
+		return zero, cmp.Or(err, ErrNotFound)
+	}
+	return rows[0], nil
 }

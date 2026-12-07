@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
+
+	"musiclub/internal/db"
 )
 
 // advance moves rounds one step on: submitting to voting (which sets the voting
@@ -57,21 +60,9 @@ type CheckItem struct {
 // Checklist says who has done what the round's current phase asks for (never
 // what they chose). It is empty in phases that ask nothing of the players.
 func (s *Rounds) Checklist(ctx context.Context, clubID, roundID int64) ([]CheckItem, error) {
-	rows, err := s.db.QueryContext(ctx,
+	return db.Query(ctx, s.db, func(r *sql.Rows, c *CheckItem) error {
+		return r.Scan(&c.PlayerID, &c.Name, &c.Done)
+	},
 		`SELECT c.player_id, c.name, c.done FROM checklist c JOIN rounds r ON r.id = c.round_id
 		  WHERE r.club_id = ? AND r.id = ? ORDER BY c.name COLLATE NOCASE`, clubID, roundID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []CheckItem
-	for rows.Next() {
-		var c CheckItem
-		if err := rows.Scan(&c.PlayerID, &c.Name, &c.Done); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }

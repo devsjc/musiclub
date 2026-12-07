@@ -16,6 +16,7 @@ type Config struct {
 	Location           *time.Location // deadlines are interpreted in this zone
 	YTMusicHeadersJSON string         // browser headers for the YouTube Music API; empty disables link matching
 	LinkCacheTTL       time.Duration
+	YTDLPPath          string // the yt-dlp program; empty disables audio downloads
 }
 
 // Load reads configuration from the environment. It does not require
@@ -34,6 +35,7 @@ func Load() (Config, error) {
 		CookieSecret:       os.Getenv("COOKIE_SECRET"),
 		YTMusicHeadersJSON: os.Getenv("YTMUSIC_HEADERS_JSON"),
 		LinkCacheTTL:       ttl,
+		YTDLPPath:          os.Getenv("YTDLP_PATH"),
 	}
 
 	if _, err := strconv.ParseUint(cfg.Port, 10, 16); err != nil {

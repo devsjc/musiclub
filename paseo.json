@@ -1,0 +1,9 @@
+{
+  "scripts": {
+    "web": {
+      "type": "service",
+      "command": "DB_PATH=${DB_PATH:-./club.db} COOKIE_SECRET=${COOKIE_SECRET:-dev-secret} PORT=${PASEO_PORT:-8080} go run ./cmd/musiclub",
+      "port": 8080
+    }
+  }
+}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"musiclub/internal/db"
 	"musiclub/internal/domain"
 )
 
@@ -49,27 +50,14 @@ func (s *Players) Create(ctx context.Context, clubID int64, name string, isAdmin
 
 // Get returns the player if it belongs to the club, otherwise ErrNotFound.
 func (s *Players) Get(ctx context.Context, clubID, id int64) (domain.Player, error) {
-	return getPlayer(ctx, s.db, clubID, id)
+	return queryOne(ctx, s.db, scanPlayer,
+		`SELECT `+playerCols+` FROM players WHERE club_id = ? AND id = ?`, clubID, id)
 }
 
 // List returns every player in the club (active or not) ordered by name.
 func (s *Players) List(ctx context.Context, clubID int64) ([]domain.Player, error) {
-	rows, err := s.db.QueryContext(ctx,
+	return db.Query(ctx, s.db, scanPlayer,
 		`SELECT `+playerCols+` FROM players WHERE club_id = ? ORDER BY name COLLATE NOCASE`, clubID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []domain.Player
-	for rows.Next() {
-		p, err := scanPlayer(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // SetActive retires or reinstates a player. It refuses to retire the last
@@ -92,29 +80,12 @@ func (s *Players) set(ctx context.Context, clubID, id int64, column string, valu
 	return notFoundIfUnchanged(res)
 }
 
-type queryRower interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-func getPlayer(ctx context.Context, q queryRower, clubID, id int64) (domain.Player, error) {
-	p, err := scanPlayer(q.QueryRowContext(ctx,
-		`SELECT `+playerCols+` FROM players WHERE club_id = ? AND id = ?`, clubID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Player{}, ErrNotFound
-	}
-	return p, err
-}
-
-func scanPlayer(r interface{ Scan(...any) error }) (domain.Player, error) {
-	var p domain.Player
+func scanPlayer(r *sql.Rows, p *domain.Player) error {
 	var created string
-	if err := r.Scan(&p.ID, &p.ClubID, &p.Name, &p.Active, &p.IsAdmin, &created); err != nil {
-		return domain.Player{}, err
-	}
-	t, err := parseTime(created)
+	err := r.Scan(&p.ID, &p.ClubID, &p.Name, &p.Active, &p.IsAdmin, &created)
 	if err != nil {
-		return domain.Player{}, err
+		return err
 	}
-	p.CreatedAt = t
-	return p, nil
+	p.CreatedAt, err = parseTime(created)
+	return err
 }

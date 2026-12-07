@@ -22,6 +22,7 @@ type Server struct {
 	submissions *store.Submissions
 	quotes      *store.Quotes
 	finals      *store.Finals
+	audio       *store.Audio
 	roundSvc    *rounds.Service
 	stats       *stats.Store
 	loc         *time.Location // zone for showing deadlines and choosing the default month
@@ -39,6 +40,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 		submissions: store.NewSubmissions(db),
 		quotes:      store.NewQuotes(db),
 		finals:      store.NewFinals(db),
+		audio:       store.NewAudio(db),
 		roundSvc:    rounds.New(db, resolver),
 		stats:       stats.NewStore(db),
 		loc:         loc,
@@ -66,6 +68,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 	s.mux.Handle("GET /c/{club}/rounds/{month}/submission/manual-url", s.clubRoute(s.inRound(s.handleSubmissionManualURL)))
 	s.mux.Handle("POST /c/{club}/rounds/{month}/submission", s.clubRoute(s.inRound(s.handleSubmission)))
 	s.mux.Handle("POST /c/{club}/rounds/{month}/ballot", s.clubRoute(s.inRound(s.handleBallot)))
+	s.mux.Handle("GET /c/{club}/rounds/{month}/songs/{id}/audio", s.clubRoute(s.inRound(s.handleAudio)))
 
 	s.mux.Handle("GET /c/{club}/admin", s.adminRoute(s.handleAdmin))
 	s.mux.Handle("POST /c/{club}/admin/players", s.adminRoute(s.handleAdminPlayers))

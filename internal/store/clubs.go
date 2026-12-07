@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"musiclub/internal/db"
 	"musiclub/internal/domain"
 )
 
@@ -71,42 +72,21 @@ func (s *Clubs) BySlug(ctx context.Context, slug string) (domain.Club, error) {
 // List returns every club ordered by name. This is the one query that
 // legitimately reads across clubs.
 func (s *Clubs) List(ctx context.Context) ([]domain.Club, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, slug, name, submission_days, voting_days, created_at FROM clubs ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []domain.Club
-	for rows.Next() {
-		c, err := scanClub(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return db.Query(ctx, s.db, scanClub,
+		`SELECT id, slug, name, submission_days, voting_days, created_at FROM clubs ORDER BY name`)
 }
 
 func (s *Clubs) get(ctx context.Context, where string, arg any) (domain.Club, error) {
-	c, err := scanClub(s.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, submission_days, voting_days, created_at FROM clubs WHERE `+where, arg))
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Club{}, ErrNotFound
-	}
-	return c, err
+	return queryOne(ctx, s.db, scanClub,
+		`SELECT id, slug, name, submission_days, voting_days, created_at FROM clubs WHERE `+where, arg)
 }
 
-func scanClub(r interface{ Scan(...any) error }) (domain.Club, error) {
-	var c domain.Club
+func scanClub(r *sql.Rows, c *domain.Club) error {
 	var created string
-	if err := r.Scan(&c.ID, &c.Slug, &c.Name, &c.SubmissionDays, &c.VotingDays, &created); err != nil {
-		return domain.Club{}, err
-	}
-	t, err := parseTime(created)
+	err := r.Scan(&c.ID, &c.Slug, &c.Name, &c.SubmissionDays, &c.VotingDays, &created)
 	if err != nil {
-		return domain.Club{}, err
+		return err
 	}
-	c.CreatedAt = t
-	return c, nil
+	c.CreatedAt, err = parseTime(created)
+	return err
 }

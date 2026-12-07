@@ -25,6 +25,7 @@ import (
 	"musiclub/internal/config"
 	"musiclub/internal/db"
 	"musiclub/internal/linkresolver"
+	"musiclub/internal/media"
 	"musiclub/internal/scheduler"
 	"musiclub/internal/store"
 	"musiclub/internal/web"
@@ -89,7 +90,7 @@ func serve(cfg config.Config) error {
 		}
 		provider = linkresolver.NewYTMusicProvider()
 	} else {
-		slog.Info("YTMUSIC_HEADERS_JSON not set; link matching is off")
+		slog.Info("YTMUSIC_HEADERS_JSON not set; link matching is disabled")
 	}
 	resolver := linkresolver.NewResolver(store.NewLinkCache(database), cfg.LinkCacheTTL, provider)
 
@@ -103,6 +104,17 @@ func serve(cfg config.Config) error {
 	defer stop()
 
 	go scheduler.Run(ctx, store.NewRounds(database), 10*time.Minute)
+
+	// Audio downloads are optional: without yt-dlp, players listen from the links.
+	if cfg.YTDLPPath != "" {
+		download, err := media.YTDLP(cfg.YTDLPPath)
+		if err != nil {
+			return err
+		}
+		go media.Run(ctx, store.NewAudio(database), download)
+	} else {
+		slog.Info("YTDLP_PATH not set; audio downloads are disabled")
+	}
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()

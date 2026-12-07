@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"musiclub/internal/db"
 	"musiclub/internal/domain"
 )
 
@@ -24,7 +25,13 @@ func (t Tally) Overall() int { return t.Favorite + t.BestFit }
 
 // Tallies returns the votes for each of the round's songs, by submission ID.
 func (s *Scores) Tallies(ctx context.Context, clubID, roundID int64) (map[int64]Tally, error) {
-	rows, err := s.db.QueryContext(ctx,
+	type row struct {
+		id int64
+		Tally
+	}
+	rows, err := db.Query(ctx, s.db, func(r *sql.Rows, t *row) error {
+		return r.Scan(&t.id, &t.Favorite, &t.BestFit, &t.Winner)
+	},
 		`SELECT s.id,
 		        COUNT(*) FILTER (WHERE v.category = 'favorite'),
 		        COUNT(*) FILTER (WHERE v.category = 'best_fit'),
@@ -32,21 +39,11 @@ func (s *Scores) Tallies(ctx context.Context, clubID, roundID int64) (map[int64]
 		   FROM submissions s LEFT JOIN votes v ON v.submission_id = s.id
 		  WHERE s.club_id = ? AND s.round_id = ?
 		  GROUP BY s.id`, clubID, roundID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
 	out := map[int64]Tally{}
-	for rows.Next() {
-		var id int64
-		var t Tally
-		if err := rows.Scan(&id, &t.Favorite, &t.BestFit, &t.Winner); err != nil {
-			return nil, err
-		}
-		out[id] = t
+	for _, r := range rows {
+		out[r.id] = r.Tally
 	}
-	return out, rows.Err()
+	return out, err
 }
 
 // WinningComment is a voter's comment on a song in a category it won.
@@ -60,25 +57,13 @@ type WinningComment struct {
 
 // WinningComments returns the comments that could become featured quotes.
 func (s *Scores) WinningComments(ctx context.Context, clubID, roundID int64) ([]WinningComment, error) {
-	rows, err := s.db.QueryContext(ctx,
+	return db.Query(ctx, s.db, func(r *sql.Rows, c *WinningComment) error {
+		return r.Scan(&c.BallotID, &c.SubmissionID, &c.Category, &c.SongTitle, &c.Comment)
+	},
 		`SELECT v.ballot_id, v.submission_id, v.category, s.artist || ' — ' || s.title, v.comment
 		   FROM votes v
 		   JOIN winners w USING (round_id, category, submission_id)
 		   JOIN submissions s ON s.id = v.submission_id
 		  WHERE s.club_id = ? AND s.round_id = ? AND trim(v.comment) <> ''
 		  ORDER BY v.ballot_id, v.category DESC`, clubID, roundID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []WinningComment
-	for rows.Next() {
-		var c WinningComment
-		if err := rows.Scan(&c.BallotID, &c.SubmissionID, &c.Category, &c.SongTitle, &c.Comment); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }
