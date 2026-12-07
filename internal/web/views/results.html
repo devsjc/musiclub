@@ -44,6 +44,7 @@
   {{end}}
 </div>
 
+{{block "results-songs" .}}
 <h2>All Songs</h2>
 <ul class="plain">
   {{range .Data.Summary.Songs}}
@@ -57,6 +58,7 @@
   <li class="muted">Nobody submitted a song this round.</li>
   {{end}}
 </ul>
+{{end}}
 
 {{if .Data.Summary.FeaturedQuotes}}
 <h2>Featured Quotes</h2>

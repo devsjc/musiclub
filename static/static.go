@@ -3,5 +3,5 @@ package static
 
 import "embed"
 
-//go:embed style.css htmx.min.js
+//go:embed style.css jukebox.css htmx.min.js
 var FS embed.FS

@@ -63,8 +63,9 @@ func (e *env) player(c domain.Club, name string, admin bool) domain.Player {
 	return p
 }
 
-// do sends a request, optionally as a player of the club (via the real whoami flow).
-func (e *env) do(method, path string, as *domain.Player, club domain.Club, form url.Values) *httptest.ResponseRecorder {
+// do sends a request, optionally as a player of the club (via the real whoami flow),
+// with any extra cookies.
+func (e *env) do(method, path string, as *domain.Player, club domain.Club, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	e.t.Helper()
 	var req *http.Request
 	if form != nil {
@@ -75,6 +76,9 @@ func (e *env) do(method, path string, as *domain.Player, club domain.Club, form 
 	}
 	if as != nil {
 		req.AddCookie(e.login(club, as))
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)

@@ -1,0 +1,142 @@
+{{define "page"}}
+{{with .Data}}
+<main>
+<header class="marquee">
+  <div class="title-card paper">
+    <p class="meta">{{.Month}}{{if .Theme}} · picked by {{.Picker.Name}}{{end}}</p>
+    <h1>{{if .Theme}}{{.Theme}}{{else}}Theme to be announced{{end}}</h1>
+    {{if eq .Phase "submitting"}}
+    <p class="meta">{{if .SubmitOpen}}Submissions open until {{.SubmissionsDue}} <span class="countdown">({{.Left}})</span>{{else}}Submissions closed at {{.SubmissionsDue}}{{end}}</p>
+    {{else if eq .Phase "voting"}}
+    <p class="meta">{{if .BallotView.VotingOpen}}Voting open until {{.BallotView.VotingDue}} <span class="countdown">({{.Left}})</span>{{else}}Voting closed at {{.BallotView.VotingDue}}{{end}}</p>
+    {{end}}
+  </div>
+</header>
+
+{{template "status_fragment" .Cabinet}}
+
+<section class="panel" data-sign="glass" data-phases="lamps" data-grill="louvres">
+  <div class="sign" role="status"><p>
+    {{if eq .Phase "theme_pending"}}{{if .ViewerIsPicker}}You're picking this month's theme{{else}}Waiting for {{.Picker.Name}} to pick a theme{{end}}
+    {{else if eq .Phase "submitting"}}{{if not $.Player}}Say who you are to take part{{else if .Form.Saved}}Song in. Waiting for everyone else{{else if .SubmitOpen}}Write your song on your tab, then find it below{{else}}Submissions are closed{{end}}
+    {{else if eq .Phase "voting"}}{{if not $.Player}}Say who you are to vote{{else if not .BallotView.Submissions}}Nobody submitted a song{{else if .BallotView.Ballot}}Votes in. Waiting for everyone else{{else if .BallotView.VotingOpen}}Light your favourite and best fit, then guess who chose what{{else}}Voting is closed{{end}}
+    {{else}}The votes are being counted{{end}}
+  </p></div>
+  {{template "phase-lamps" .Phase}}
+  <div class="grill" aria-hidden="true"></div>
+</section>
+
+<div class="drawer">
+{{if eq .Phase "theme_pending"}}
+  {{if .ViewerIsPicker}}
+  <form class="slip paper" method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/theme">
+    <label class="field">This month's theme <input type="text" name="theme" placeholder="Theme" maxlength="100" required></label>
+    <button class="key">Set theme</button>
+  </form>
+  {{end}}
+
+{{else if eq .Phase "submitting"}}
+  {{if $.Player}}
+    {{if and .SubmitOpen (not .Form.Saved)}}
+    {{/* The title and artist fields are on your tab, attached to this form. */}}
+    <form id="song-search" class="slip paper" method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-post="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-target="#submission-step2" hx-swap="innerHTML">
+      <p class="hint">Write the song title on the top line of your tab and the artist on the bottom line.</p>
+      <label class="field"><span>Note <span class="muted">(optional)</span></span><textarea name="note" maxlength="500" rows="2">{{.Form.Note}}</textarea></label>
+      <button class="key">Find song</button>
+      <span class="htmx-indicator">Searching…</span>
+    </form>
+    <div id="submission-step2">
+      {{if .Form.URL}}
+      <form class="slip paper" method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission">
+        <input type="hidden" name="artist" value="{{.Form.Artist}}">
+        <input type="hidden" name="title" value="{{.Form.Title}}">
+        <input type="hidden" name="note" value="{{.Form.Note}}">
+        <input type="hidden" name="link_source" value="manual">
+        <label class="field">Link to listen <input type="url" name="url" value="{{.Form.URL}}" maxlength="2000" required></label>
+        <button class="key">Submit song</button>
+      </form>
+      {{end}}
+    </div>
+    {{else if not .Form.Saved}}
+    <p class="slip paper muted">You didn't submit a song.</p>
+    {{end}}
+  {{else}}
+  <p class="slip paper"><a href="/c/{{$.Club.Slug}}/whoami">Tell us who you are</a> to submit a song.</p>
+  {{end}}
+
+{{else if eq .Phase "voting"}}
+  {{with .BallotView}}
+  {{$canVote := and $.Player .VotingOpen (not .Ballot)}}
+  {{$ballot := .Ballot}}
+  {{if not .Submissions}}
+  <p class="slip paper muted">Nobody submitted a song this round, so there is nothing to vote on.</p>
+  {{else}}
+  {{/* The songs, as tabs you can tap to listen. When you can vote, each tab's
+       top light picks your favourite, its bottom light the best fit, and its
+       centre box your guess at who chose it. */}}
+  {{$players := .Players}}
+  <section class="jukebox records" aria-label="Songs">
+    {{range $i, $s := .Submissions}}
+    {{$mine := and $.Player (eq .PlayerID $.Player.ID)}}
+    {{$guessed := ""}}
+    {{if $ballot}}{{range $ballot.Guesses}}{{if eq .SubmissionID $s.ID}}{{$who := .GuessedPlayerID}}{{range $players}}{{if eq .ID $who}}{{$guessed = .Name}}{{end}}{{end}}{{end}}{{end}}{{end}}
+    <div class="slot">
+      <div class="lights">
+        {{if and $canVote (not $mine)}}
+        <label class="light"><input type="radio" form="ballot" name="favorite_submission_id" value="{{.ID}}" required aria-label="Favourite: {{.Title}} by {{.Artist}}">{{selector $i}}1</label>
+        <label class="light"><input type="radio" form="ballot" name="best_fit_submission_id" value="{{.ID}}" required aria-label="Best fit for the theme: {{.Title}} by {{.Artist}}">{{selector $i}}2</label>
+        {{else}}
+        <span class="light{{if and $ballot (eq $ballot.FavoriteSubmissionID .ID)}} lit{{end}}">{{selector $i}}1</span>
+        <span class="light{{if and $ballot (eq $ballot.BestFitSubmissionID .ID)}} lit{{end}}">{{selector $i}}2</span>
+        {{end}}
+      </div>
+      <div class="tab">
+        <a class="listen" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow" aria-label="Listen to {{.Title}} by {{.Artist}}"></a>
+        {{template "fit-row" .Title}}
+        {{if $mine}}{{template "name-row" "Your song"}}
+        {{else if $canVote}}<div class="row player">{{template "guess-select" dict "Sub" . "Players" $players "Viewer" $.Player.ID "Form" $.Data.Guesses "Club" $.Club.Slug "Month" $.Data.Month "OOB" false}}</div>
+        {{else}}{{template "name-row" $guessed}}{{end}}
+        {{template "fit-row" .Artist}}
+      </div>
+    </div>
+    {{end}}
+    {{template "blank-slots" len .Submissions}}
+  </section>
+
+  {{$notes := false}}{{range .Submissions}}{{if .Note}}{{$notes = true}}{{end}}{{end}}
+  {{if $notes}}
+  <section class="slip paper">
+    <h2>Liner notes</h2>
+    <ul class="plain">
+      {{range $i, $s := .Submissions}}{{if .Note}}<li><b>{{selector $i}}</b> {{.Title}}: “{{.Note}}”</li>{{end}}
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+
+  {{if $canVote}}
+  <form id="ballot" class="slip paper" method="post" action="/c/{{$.Club.Slug}}/rounds/{{$.Data.Month}}/ballot">
+    <p class="hint">Tap a tab to listen. Light one song's top lamp for your favourite and another's bottom lamp for the best fit for the theme, and pick who chose each song in the middle of its tab.</p>
+    <label class="field"><span>Why is it your favourite? <span class="muted">(optional)</span></span><textarea name="favorite_comment" maxlength="500" rows="2"></textarea></label>
+    <label class="field"><span>Why does it fit best? <span class="muted">(optional)</span></span><textarea name="best_fit_comment" maxlength="500" rows="2"></textarea></label>
+    <button class="key">Submit ballot</button>
+  </form>
+  {{else if and $.Player (not .Ballot)}}
+  <p class="slip paper muted">You didn't vote.</p>
+  {{end}}
+  {{end}}
+  {{if not $.Player}}
+  <p class="slip paper"><a href="/c/{{$.Club.Slug}}/whoami">Tell us who you are</a> to vote.</p>
+  {{end}}
+  {{end}}
+
+{{else if eq .Phase "review"}}
+  <div class="slip paper">
+    <p>Voting is closed. Results are coming soon.</p>
+    {{if $.Player}}{{if $.Player.IsAdmin}}<p><a href="/c/{{$.Club.Slug}}/admin/rounds/{{.Month}}/review">Review results &amp; pick quotes</a></p>{{end}}{{end}}
+  </div>
+{{end}}
+</div>
+</main>
+{{end}}
+{{end}}

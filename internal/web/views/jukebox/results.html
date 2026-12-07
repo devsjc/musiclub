@@ -1,0 +1,48 @@
+{{define "page"}}
+<main>
+<header class="marquee">
+  <div class="title-card paper">
+    <p class="meta">Results: {{.Data.Round.Month}}</p>
+    <h1>{{with .Data.Round.Theme}}{{.}}{{else}}No theme{{end}}</h1>
+  </div>
+</header>
+
+{{with .Data.Summary}}{{if .Songs}}
+{{/* Every song, revealed. Lights: top for a best-song win, bottom for best fit. */}}
+<section class="jukebox" aria-label="Songs">
+  {{range $i, $s := .Songs}}
+  {{$id := .Submission.ID}}
+  {{$song := false}}{{range $.Data.Summary.Winners.Favorite}}{{if eq .Submission.ID $id}}{{$song = true}}{{end}}{{end}}
+  {{$theme := false}}{{range $.Data.Summary.Winners.BestFit}}{{if eq .Submission.ID $id}}{{$theme = true}}{{end}}{{end}}
+  <div class="slot">
+    <div class="lights">
+      <span class="light{{if $song}} lit{{end}}" role="img" aria-label="{{if not $song}}Not {{end}}Best Song">{{selector $i}}1</span>
+      <span class="light{{if $theme}} lit{{end}}" role="img" aria-label="{{if not $theme}}Not {{end}}Best Theme Fit">{{selector $i}}2</span>
+    </div>
+    <a class="tab{{if and $song $theme}} best-both{{else if $song}} best-song{{else if $theme}} best-theme{{end}}" href="{{.Submission.URL}}" target="_blank" rel="noopener noreferrer nofollow" aria-label="Listen to {{.Submission.Title}} by {{.Submission.Artist}}, submitted by {{.SubmitterName}}">
+      {{template "fit-row" .Submission.Title}}{{template "name-row" .SubmitterName}}{{template "fit-row" .Submission.Artist}}
+    </a>
+  </div>
+  {{end}}
+  {{template "blank-slots" len .Songs}}
+</section>
+{{end}}{{end}}
+
+<div class="drawer">
+  <div class="sheet paper">{{template "content" .}}</div>
+</div>
+</main>
+{{end}}
+
+{{/* The songs are on the tabs above, so the sheet just keeps their notes. */}}
+{{define "results-songs"}}
+{{$notes := false}}{{range .Data.Summary.Songs}}{{if .Submission.Note}}{{$notes = true}}{{end}}{{end}}
+{{if $notes}}
+<h2>Liner notes</h2>
+<ul class="plain">
+  {{range .Data.Summary.Songs}}{{if .Submission.Note}}<li><strong>{{.Submission.Title}}</strong> ({{.SubmitterName}}): “{{.Submission.Note}}”</li>{{end}}
+  {{end}}
+</ul>
+{{end}}
+{{if not .Data.Summary.Songs}}<p class="muted">Nobody submitted a song this round.</p>{{end}}
+{{end}}

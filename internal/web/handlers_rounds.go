@@ -67,8 +67,11 @@ type songForm struct {
 
 // submitter is one line of the "who has submitted" checklist: a name and a tick, never the song.
 type submitter struct {
-	Name string
-	Done bool
+	ID        int64
+	Name      string
+	Done      bool // has acted in the phase the checklist is for
+	Submitted bool
+	Voted     bool
 }
 
 // statusView is the polled "who has submitted / voted" checklist.
@@ -78,6 +81,17 @@ type statusView struct {
 	Phase    domain.Phase // the phase this checklist was rendered for
 	Heading  string
 	People   []submitter
+	ViewerID int64 // 0 for anonymous visitors
+	PickerID int64
+	// Mine is the viewer's own tab in the jukebox view. It is only set on the
+	// full page; the polled fragment leaves it nil and keeps the tab already shown.
+	Mine *mySong
+}
+
+// mySong is what the viewer's own tab shows in the jukebox view.
+type mySong struct {
+	Artist, Title string
+	Editable      bool // the tab holds the submission form's artist and title fields
 }
 
 // ballotView holds the data for the voting phase form.
@@ -95,6 +109,7 @@ type roundPage struct {
 	Form       songForm
 	SubmitOpen bool        // the submitting phase is still within its deadline
 	Status     *statusView // checklist for the submitting and voting phases
+	Cabinet    *statusView // everyone's progress in any phase, for the jukebox view
 	BallotView *ballotView
 	Guesses    url.Values
 }
@@ -193,25 +208,89 @@ func (s *Server) renderRoundForm(w http.ResponseWriter, r *http.Request, status 
 		}
 		view.BallotView = bv
 	}
+
+	if view.Cabinet = view.Status; view.Cabinet == nil {
+		if view.Cabinet, err = s.progressFor(ctx, round); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+	}
+	if view.Cabinet.Mine, err = s.mySong(ctx, round, view); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	s.render(w, r, status, "round", page{Title: round.Month, Error: msg, Data: view})
+}
+
+// mySong is the viewer's own tab: the submission form while they can still
+// submit, then their song. Nil if they have no song to show.
+func (s *Server) mySong(ctx context.Context, round domain.Round, view roundPage) (*mySong, error) {
+	player := playerFrom(ctx)
+	switch {
+	case player == nil, round.Phase == domain.PhaseThemePending:
+		return nil, nil
+	case round.Phase == domain.PhaseSubmitting:
+		if !view.Form.Saved && !view.SubmitOpen {
+			return nil, nil
+		}
+		return &mySong{Artist: view.Form.Artist, Title: view.Form.Title, Editable: !view.Form.Saved}, nil
+	}
+	saved, err := s.submissions.ByPlayer(ctx, round.ClubID, round.ID, player.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &mySong{Artist: saved.Artist, Title: saved.Title}, nil
 }
 
 // statusFor builds the checklist for the round's current phase, or nil if the
 // phase has none.
 func (s *Server) statusFor(ctx context.Context, round domain.Round) (*statusView, error) {
-	v := &statusView{ClubSlug: clubFrom(ctx).Slug, Month: round.Month, Phase: round.Phase}
-	var err error
+	if round.Phase != domain.PhaseSubmitting && round.Phase != domain.PhaseVoting {
+		return nil, nil
+	}
+	return s.progressFor(ctx, round)
+}
+
+// progressFor lists every active player in the club, and anyone else who has
+// taken part, with whether they have submitted and voted. Done ticks the action
+// for the round's phase: voting in the voting phase, otherwise submitting.
+func (s *Server) progressFor(ctx context.Context, round domain.Round) (*statusView, error) {
+	v := &statusView{ClubSlug: clubFrom(ctx).Slug, Month: round.Month, Phase: round.Phase, PickerID: round.PickerID}
+	if p := playerFrom(ctx); p != nil {
+		v.ViewerID = p.ID
+	}
 	switch round.Phase {
 	case domain.PhaseSubmitting:
 		v.Heading = "Who has submitted"
-		v.People, err = s.submitterList(ctx, round)
 	case domain.PhaseVoting:
 		v.Heading = "Who has voted"
-		v.People, err = s.voterList(ctx, round)
-	default:
-		return nil, nil
 	}
-	return v, err
+
+	players, err := s.players.List(ctx, round.ClubID)
+	if err != nil {
+		return nil, err
+	}
+	submitted, err := s.submissions.Submitters(ctx, round.ClubID, round.ID)
+	if err != nil {
+		return nil, err
+	}
+	voted, err := s.ballots.Voters(ctx, round.ClubID, round.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range players {
+		done := submitted[p.ID]
+		if round.Phase == domain.PhaseVoting {
+			done = voted[p.ID]
+		}
+		if p.Active || done {
+			v.People = append(v.People, submitter{ID: p.ID, Name: p.Name, Done: done, Submitted: submitted[p.ID], Voted: voted[p.ID]})
+		}
+	}
+	return v, nil
 }
 
 // handleRoundStatus serves the polled checklist. If the round has moved on from
@@ -232,44 +311,6 @@ func (s *Server) handleRoundStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderFragment(w, r, http.StatusOK, "status", page{Data: status})
-}
-
-// voterList is every active player in the club, ticked if they have voted.
-func (s *Server) voterList(ctx context.Context, round domain.Round) ([]submitter, error) {
-	players, err := s.players.List(ctx, round.ClubID)
-	if err != nil {
-		return nil, err
-	}
-	done, err := s.ballots.Voters(ctx, round.ClubID, round.ID)
-	if err != nil {
-		return nil, err
-	}
-	var out []submitter
-	for _, p := range players {
-		if p.Active || done[p.ID] {
-			out = append(out, submitter{Name: p.Name, Done: done[p.ID]})
-		}
-	}
-	return out, nil
-}
-
-// submitterList is every active player in the club, ticked if they have submitted.
-func (s *Server) submitterList(ctx context.Context, round domain.Round) ([]submitter, error) {
-	players, err := s.players.List(ctx, round.ClubID)
-	if err != nil {
-		return nil, err
-	}
-	done, err := s.submissions.Submitters(ctx, round.ClubID, round.ID)
-	if err != nil {
-		return nil, err
-	}
-	var out []submitter
-	for _, p := range players {
-		if p.Active || done[p.ID] {
-			out = append(out, submitter{Name: p.Name, Done: done[p.ID]})
-		}
-	}
-	return out, nil
 }
 
 func (s *Server) handleSubmissionSearch(w http.ResponseWriter, r *http.Request) {

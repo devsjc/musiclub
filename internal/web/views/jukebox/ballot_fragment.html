@@ -1,0 +1,31 @@
+{{/* Guesses in the jukebox view: each song tab's centre box asks who chose it.
+     Changing one asks the server for all of them again, swapped in by id, so a
+     name picked on one tab is disabled on the others, as in the simple view. */}}
+
+{{/* One guess. Takes a dict of Sub (the song), Players (who can be guessed),
+     Viewer (their ID, never offered), Form (the guesses so far), Club, Month, and
+     OOB (true when it replaces the one on the page). */}}
+{{define "guess-select"}}
+{{$name := printf "guess_%d" .Sub.ID}}
+{{$current := index .Form $name}}
+<select class="guess" id="guess-{{.Sub.ID}}" name="{{$name}}" form="ballot" required aria-label="Who chose {{.Sub.Title}}?"
+  hx-get="/c/{{.Club}}/rounds/{{.Month}}/ballot-guesses" hx-include=".records select.guess" hx-swap="none"{{if .OOB}} hx-swap-oob="true"{{end}}>
+  <option value=""></option>
+  {{range .Players}}{{if ne .ID $.Viewer}}
+  {{$id := printf "%d" .ID}}
+  {{$selected := and $current (eq (index $current 0) $id)}}
+  {{$taken := false}}
+  {{if not $selected}}{{range $k, $v := $.Form}}{{if and (ne $k $name) (eq (index $v 0) $id)}}{{$taken = true}}{{end}}{{end}}{{end}}
+  <option value="{{.ID}}"{{if $selected}} selected{{end}}{{if $taken}} disabled{{end}}>{{.Name}}</option>
+  {{end}}{{end}}
+</select>
+{{end}}
+
+{{/* The ballot-guesses response: every guess, each swapped into place by id. */}}
+{{define "guesses_fragment"}}
+{{if .Player}}{{$d := .Data}}
+{{range $d.BallotView.Submissions}}{{if ne .PlayerID $.Player.ID}}
+{{template "guess-select" dict "Sub" . "Players" $d.BallotView.Players "Viewer" $.Player.ID "Form" $d.Guesses "Club" $.Club.Slug "Month" $d.Month "OOB" true}}
+{{end}}{{end}}
+{{end}}
+{{end}}

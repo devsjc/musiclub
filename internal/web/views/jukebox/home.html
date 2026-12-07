@@ -1,0 +1,36 @@
+{{define "page"}}
+<main>
+<header class="marquee">
+  <div class="title-card paper">
+    <p class="meta">{{if .Player}}Hi {{.Player.Name}}{{else}}Welcome{{end}}</p>
+    <h1>{{.Club.Name}}</h1>
+    {{with .Data}}<p class="meta">{{.Month}}{{if .Theme}}: {{.Theme}}{{end}}{{if .Left}} <span class="countdown">({{.Left}})</span>{{end}}</p>{{end}}
+  </div>
+</header>
+
+<section class="panel" data-sign="glass" data-phases="lamps" data-grill="louvres">
+  <div class="sign" role="status"><p>
+    {{with .Data}}
+    {{if eq .Phase "theme_pending"}}{{if .ViewerIsPicker}}It's your turn to pick the theme{{else}}Waiting on {{.Picker.Name}} to pick a theme{{end}}
+    {{else if eq .Phase "submitting"}}Submissions are open
+    {{else if eq .Phase "voting"}}Voting is open
+    {{else if eq .Phase "review"}}Voting is closed and results are coming soon
+    {{else}}The results are in{{end}}
+    {{else}}No round in progress{{end}}
+  </p></div>
+  {{with .Data}}{{template "phase-lamps" .Phase}}{{else}}{{template "phase-lamps" ""}}{{end}}
+  <div class="grill" aria-hidden="true"></div>
+</section>
+
+<div class="drawer">
+  <nav class="buttons">
+    {{with .Data}}<a class="key" href="/c/{{$.Club.Slug}}/rounds/{{.Month}}">Go to the {{.Month}} round</a>{{end}}
+    {{if not .Player}}<a class="key" href="/c/{{.Club.Slug}}/whoami">Tell us who you are</a>{{end}}
+    <a class="key secondary" href="/c/{{.Club.Slug}}/stats">All-time stats</a>
+  </nav>
+  {{if not .Data}}
+  <p class="slip paper muted">No round in progress.{{if and .Player .Player.IsAdmin}} <a href="/c/{{.Club.Slug}}/admin">Start one from the admin page.</a>{{else}} An admin will start the next one.{{end}}</p>
+  {{end}}
+</div>
+</main>
+{{end}}

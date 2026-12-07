@@ -1,0 +1,54 @@
+{{/* The jukebox versions of the submission steps: same fields and endpoints as
+     the simple view's, laid out as paper slips. The title and artist come from
+     the fields on the viewer's tab, which belong to the #song-search form. */}}
+
+{{define "submission-candidates"}}
+{{with .Data}}
+<form class="slip paper" method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Round.Month}}/submission">
+  <input type="hidden" name="note" value="{{.Note}}">
+  {{if .Matches}}
+  <input type="hidden" name="link_source" value="matched">
+  <h2>Pick the right record</h2>
+  <div class="choices">
+    {{range $index, $m := .Matches}}
+    <label class="choice">
+      <input type="radio" name="candidate_index" value="{{$index}}" required {{if eq $index 0}}checked{{end}}>
+      <input type="hidden" name="match_{{$index}}_url" value="{{$m.URL}}">
+      <input type="hidden" name="match_{{$index}}_extid" value="{{$m.ExternalID}}">
+      <input type="hidden" name="match_{{$index}}_artist" value="{{$m.Artist}}">
+      <input type="hidden" name="match_{{$index}}_title" value="{{$m.Title}}">
+      <span><strong>{{$m.Title}}</strong> · {{$m.Artist}}<br><a href="{{$m.URL}}" target="_blank" rel="noopener noreferrer nofollow">Preview link</a></span>
+    </label>
+    {{end}}
+  </div>
+  <div class="buttons">
+    <button class="key">Confirm song</button>
+    <button type="button" class="key secondary" hx-get="/c/{{$.Club.Slug}}/rounds/{{.Round.Month}}/submission/manual-url"
+      hx-include="[form='song-search'], #song-search [name='note']" hx-target="#submission-step2" hx-swap="innerHTML">
+      None of these: paste my own link
+    </button>
+  </div>
+  {{else}}
+  <p class="hint">Couldn't find matches. Paste your listening link below:</p>
+  <input type="hidden" name="artist" value="{{.Artist}}">
+  <input type="hidden" name="title" value="{{.Title}}">
+  <input type="hidden" name="link_source" value="manual">
+  <label class="field">Link to listen <input type="url" name="url" placeholder="Spotify, YouTube, Bandcamp, ..." maxlength="2000" required autofocus></label>
+  <button class="key">Submit song</button>
+  {{end}}
+</form>
+{{end}}
+{{end}}
+
+{{define "submission-manual-url"}}
+{{with .Data}}
+<form class="slip paper" method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Round.Month}}/submission">
+  <input type="hidden" name="artist" value="{{.Artist}}">
+  <input type="hidden" name="title" value="{{.Title}}">
+  <input type="hidden" name="note" value="{{.Note}}">
+  <input type="hidden" name="link_source" value="manual">
+  <label class="field">Link to listen <input type="url" name="url" placeholder="Spotify, YouTube, Bandcamp, ..." maxlength="2000" required autofocus></label>
+  <button class="key">Submit song</button>
+</form>
+{{end}}
+{{end}}

@@ -15,6 +15,10 @@
     {{else}}<a href="/c/{{.Club.Slug}}/whoami">Who are you?</a>{{end}}
   </span>
   {{else}}<a class="brand" href="/">Music Club</a>{{end}}
+  <form class="inline" method="post" action="/view">
+    <input type="hidden" name="next" value="{{.Here}}">
+    <button class="link" name="view" value="jukebox">Jukebox view</button>
+  </form>
 </header>
 <main>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}

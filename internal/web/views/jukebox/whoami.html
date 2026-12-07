@@ -1,0 +1,30 @@
+{{define "page"}}
+<main>
+<header class="marquee">
+  <div class="title-card paper">
+    <p class="meta">{{.Club.Name}}</p>
+    <h1>Who are you?</h1>
+  </div>
+</header>
+{{if .Data}}
+{{/* Each player's tab is a button that picks them. */}}
+<form class="jukebox" method="post" action="/c/{{.Club.Slug}}/whoami">
+  {{range $i, $p := .Data}}
+  {{$me := and $.Player (eq .ID $.Player.ID)}}
+  <div class="slot">
+    <div class="lights"><span class="light{{if $me}} lit{{end}}">{{selector $i}}1</span><span class="light{{if $me}} lit{{end}}">{{selector $i}}2</span></div>
+    <button class="tab" name="player_id" value="{{.ID}}">{{template "name-row" .Name}}</button>
+  </div>
+  {{end}}
+  {{template "blank-slots" len .Data}}
+</form>
+<div class="drawer">
+  <p class="slip paper muted">Tap your name. This just remembers your choice on this device; it isn't a login.</p>
+</div>
+{{else}}
+<div class="drawer">
+  <p class="slip paper muted">This club has no players yet. Ask an admin to add some.</p>
+</div>
+{{end}}
+</main>
+{{end}}

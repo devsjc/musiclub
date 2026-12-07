@@ -1,0 +1,32 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Music Club</title>
+<link rel="stylesheet" href="/static/jukebox.css">
+<script src="/static/htmx.min.js"></script>
+</head>
+<body>
+<div class="stage">
+<div class="cabinet">
+<header class="topbar">
+  {{if .Club}}<a class="brand" href="/c/{{.Club.Slug}}">{{.Club.Name}}</a>
+  <nav>
+    {{if .Player}}<span>{{.Player.Name}}</span>{{if .Player.IsAdmin}} <a href="/c/{{.Club.Slug}}/admin">Admin</a>{{end}} <a href="/c/{{.Club.Slug}}/whoami">Not you?</a>
+    {{else}}<a href="/c/{{.Club.Slug}}/whoami">Who are you?</a>{{end}}
+  {{else}}<a class="brand" href="/">Music Club</a>
+  <nav>
+  {{end}}
+    <form class="inline" method="post" action="/view">
+      <input type="hidden" name="next" value="{{.Here}}">
+      <button class="key small" name="view" value="simple">Simple view</button>
+    </form>
+  </nav>
+</header>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{block "page" .}}<main class="sheet paper">{{template "content" .}}</main>{{end}}
+</div>
+</div>
+</body>
+</html>{{end}}

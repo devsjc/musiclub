@@ -1,0 +1,54 @@
+{{/* Pieces of the jukebox cabinet shared by its pages. */}}
+
+{{/* A tab row whose text shrinks to fit (see .fit in jukebox.css). */}}
+{{define "fit-row"}}<div class="row"><span class="fit" style="--chars: {{chars .}}">{{.}}</span></div>{{end}}
+{{define "name-row"}}<div class="row player"><span class="fit" style="--chars: {{chars .}}">{{.}}</span></div>{{end}}
+
+{{/* Unlit tabs that pad the last row out to four; CSS hides the ones two columns don't need. */}}
+{{define "blank-slots"}}{{range blanks .}}
+<div class="slot blank" aria-hidden="true"><div class="lights"><span class="light"></span><span class="light"></span></div><div class="tab unlit"></div></div>
+{{end}}{{end}}
+
+{{/* The players' grid: one tab per player, with lights for submitted (top) and voted (bottom).
+     Polled like the simple view's checklist. The viewer's own tab is preserved across polls,
+     so what they are typing into it survives. */}}
+{{define "status_fragment"}}
+<div class="jukebox" id="status"{{if or (eq .Phase "submitting") (eq .Phase "voting")}} hx-get="/c/{{.ClubSlug}}/rounds/{{.Month}}/status?phase={{.Phase}}" hx-trigger="every 30s" hx-swap="outerHTML"{{end}}>
+  {{range $i, $p := .People}}
+  <div class="slot">
+    <div class="lights">
+      <span class="light{{if .Submitted}} lit{{end}}" role="img" aria-label="{{.Name}} {{if not .Submitted}}hasn't {{end}}submitted">{{selector $i}}1</span>
+      <span class="light{{if .Voted}} lit{{end}}" role="img" aria-label="{{.Name}} {{if not .Voted}}hasn't {{end}}voted">{{selector $i}}2</span>
+    </div>
+    {{/* While the theme is being picked, only the picker's tab is lit. */}}
+    {{$unlit := and (eq $.Phase "theme_pending") (ne .ID $.PickerID)}}
+    {{if eq .ID $.ViewerID}}
+    <div class="tab{{if $unlit}} unlit{{end}}" id="my-tab" hx-preserve="true">
+      {{with $.Mine}}{{if .Editable}}
+      <div class="row"><input form="song-search" name="title" value="{{.Title}}" placeholder="Song title" aria-label="Song title" maxlength="200" required autocomplete="off" enterkeyhint="next"></div>
+      {{template "name-row" $p.Name}}
+      <div class="row"><input form="song-search" name="artist" value="{{.Artist}}" placeholder="Artist" aria-label="Artist" maxlength="200" required autocomplete="off" enterkeyhint="next"></div>
+      {{else}}
+      {{template "fit-row" .Title}}{{template "name-row" $p.Name}}{{template "fit-row" .Artist}}
+      {{end}}{{else}}
+      {{template "name-row" .Name}}
+      {{end}}
+    </div>
+    {{else}}
+    <div class="tab{{if $unlit}} unlit{{end}}">{{template "name-row" .Name}}</div>
+    {{end}}
+  </div>
+  {{end}}
+  {{template "blank-slots" len .People}}
+</div>
+{{end}}
+
+{{define "status"}}{{template "status_fragment" .Data}}{{end}}
+
+{{/* The column of phase lamps, given the round's phase (empty: no round). */}}
+{{define "phase-lamps"}}
+<ol class="phases" aria-label="Round phase">
+  {{range phaseLamps .}}<li class="phase{{if .Current}} current{{end}}"{{if .Current}} aria-current="step"{{end}}><span class="light{{if .Lit}} lit{{end}}"></span><span class="label">{{.Label}}</span></li>
+  {{end}}
+</ol>
+{{end}}

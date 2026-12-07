@@ -25,7 +25,7 @@ type Server struct {
 	stats       *stats.Store
 	loc         *time.Location // zone for showing deadlines and choosing the default month
 	sessions    sessions
-	views       map[string]*template.Template
+	views       map[string]map[string]*template.Template // skin, then page
 	mux         *http.ServeMux
 }
 
@@ -48,6 +48,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static.FS)))
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
+	s.mux.HandleFunc("POST /view", s.handleSetSkin)
 
 	s.mux.Handle("GET /c/{club}", s.clubRoute(s.handleClubHome))
 	s.mux.Handle("GET /c/{club}/whoami", s.clubRoute(s.handleWhoami))
