@@ -1,0 +1,3 @@
+{{/* Rows of a jukebox title strip, whose text shrinks to fit (see .fit in jukebox.css). */}}
+{{define "tab-row"}}<div class="row"><span class="fit" style="--chars: {{chars .}}">{{.}}</span></div>{{end}}
+{{define "tab-name"}}<div class="row player"><span class="fit" style="--chars: {{chars .}}">{{.}}</span></div>{{end}}

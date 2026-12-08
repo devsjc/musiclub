@@ -1,0 +1,8 @@
+{{/* Where we are, given a round: its season, month and phase. */}}
+{{define "crumbs"}}
+<ol class="crumbs" role="list">
+  <li>Season {{.Season}}</li>
+  <li>{{if .IsFinal}}Final{{else}}Round{{end}} {{.Month}}</li>
+  <li aria-current="step">{{if eq .Phase "theme_pending"}}Picking a theme{{else if eq .Phase "submitting"}}Submissions{{else if eq .Phase "voting"}}Voting{{else if eq .Phase "review"}}Review{{else}}Results{{end}}</li>
+</ol>
+{{end}}
