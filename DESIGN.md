@@ -35,7 +35,7 @@ A small web app for groups of friends running a monthly music club. Each month o
 ## 3. The Rules (as implemented)
 
 **Submitting**
-1. Each player submits exactly one song per round. Once submitted, it cannot be changed, though admins can delete a submission if needed.
+1. Each player submits exactly one song per round, and once a season may add a **bonus track** to one. Once submitted, it cannot be changed, though admins can delete a submission if needed.
 2. Duplicate songs are allowed. Duplicates are detected by a normalised `song_key` (§5.3).
 
 Every submission must carry a listening link. The server suggests matches for the typed artist and title (YouTube Music first, see §5.5); the player confirms one, or if none is right, pastes their own URL.
@@ -43,17 +43,16 @@ Every submission must carry a listening link. The server suggests matches for th
 **Voting**
 3. Each player casts exactly one **Favourite Song** vote and exactly one **Best Fit for Theme** vote.
 4. The two votes must be for different songs.
-5. Each player also guesses who submitted each song, as a **full assignment**: every song other than their own is mapped to a distinct player (no player is used twice).
+5. Each player also guesses who submitted each song, as a **full assignment**: every song other than their own is mapped to a distinct player (no player is used twice). Voters are told which songs are bonus tracks, and guess those separately, so a player can be used once for each kind.
 6. Reveals (who submitted what, tallies, guesses, comments) only appear after the round is closed.
 
 **Points** (all awarded to the song's submitter unless stated)
 | Event | Points |
 |---|---|
 | Each vote cast for your song, in either category | +1 per vote |
-| Having the most votes in a category (ties share it) | +1 per category won |
 | **Trendsetter:** you were the first to submit a song that others also submitted | +1 per other player who submitted the same song |
 
-Guesses do **not** earn points; they feed statistics only.
+Guesses do **not** earn points; they feed statistics only. Nor does having the most votes in a category (ties share it), which is a **win**: a player's overall wins are those in both categories.
 
 **Seasons**
 - A **season** is one round per player, each picking a theme once, plus a final round: the **best of the best**.
@@ -63,7 +62,7 @@ Guesses do **not** earn points; they feed statistics only.
 
 **Tracked each month and cumulatively**
 - Winner(s) of **Best Song** (most favourite votes), **Best Theme Fit** (most best-fit votes) and **Overall** (most votes combined across both categories).
-- Correct-guess percentage, plus who is easiest and hardest to guess.
+- Correct-guess percentages, plus who is easiest and hardest to guess.
 - Points leaderboard.
 
 ## 4. Lifecycle
@@ -91,7 +90,7 @@ A club has at most one round that isn't `closed` at a time; starting another is 
 Transitions:
 - Admin starts round → `theme_pending` (round row created, picker chosen).
 - Picker or admin submits theme → `submitting` (deadline = now + `submission_days`).
-- Submission deadline passes **or** all active players have submitted → `voting` (deadline = now + `voting_days`).
+- Submission deadline passes **or** an admin advances it → `voting`. It doesn't move on once everyone has submitted, so that there is time to add a bonus track (deadline = now + `voting_days`).
 - Voting deadline passes **or** all active players have voted → `review`.
 - Admin publishes → `closed`.
 
@@ -296,12 +295,12 @@ The schema is the authority on the rules. It is in `internal/db/migrations`, and
 | The final waits for every active player to pick; closing it ends the season and opens the next | Triggers |
 | A round's picker, season and kind never change | Trigger |
 | Final votes: while voting, from active players, for a finalist that isn't their own, once | Trigger, `UNIQUE` |
-| One song and one ballot per player per round | `UNIQUE` |
+| One song and one ballot per player per round; one bonus track per player per season | `UNIQUE` |
 | Songs only in `submitting`, ballots only in `voting`, before the deadline, from active players | Triggers |
 | Favourite and best fit are different songs | `CHECK` |
 | Votes are for songs in this round | Foreign keys |
 | No voting for your own song *(assumption, see §13)* | Trigger |
-| Guesses name this round's submitters, each at most once | Foreign keys, `UNIQUE` |
+| Guesses name this round's submitters, each at most once for main songs and once for bonus tracks | Trigger |
 | No guessing your own song or yourself | Trigger |
 | Songs on a ballot can't be deleted | Foreign keys |
 | No song can be deleted after voting | Trigger |
@@ -317,21 +316,22 @@ Triggers refuse a write by raising a short code such as `wrong_phase`. `store.ru
 
 ## 7. Scoring
 
-Scores are never stored: the `score_events` view derives them from ballots and submissions, with one row per thing that earned points. It covers only `closed` rounds, so nothing can leak early. Changing a rule, or a song key, changes past results too.
+Scores are never stored: the `score_events` view derives them from ballots and submissions, with one row per point. It covers only `closed` rounds, so nothing can leak early. Changing a rule, or a song key, changes past results too.
 
 | View | Holds |
 |---|---|
 | `votes` | Each ballot as two rows, one per category |
+| `tallies` | The votes for each song |
 | `winners` | The most-voted song(s) per round in `favorite`, `best_fit` and `overall`, and in `season` for a final. Ties share; no votes, no winner |
 | `finalists`, `still_to_pick` | The songs in a season's final; who has yet to pick a theme |
-| `score_events` | **The scoring rules:** `*_vote`, `*_winner` (`overall_winner` and `season_winner` are worth 0) and `trendsetter` |
+| `score_events` | **The scoring rules:** `*_vote` and `trendsetter`, one row per point |
 | `guess_results` | Every guess and whether it was right |
-| `player_totals` | Each player's points and honours per season |
+| `player_rounds` | How every player did in each closed round: points, votes, wins and guesses. All player statistics are sums of this |
 | `checklist` | Who has submitted or voted in the current phase |
 | `round_details` | Rounds as pages show them: season number, picker's name, current deadline |
 | `cast_ballots` | Ballots with their guesses as JSON; inserting into it casts a whole ballot |
 
-`votes` and `winners` include rounds that aren't closed, for the admin's review page. Player-facing code must not read them before a round closes.
+`votes`, `tallies` and `winners` include rounds that aren't closed, for the admin's review page. Player-facing code must not read them before a round closes.
 
 ## 8. Routes and HTMX Interaction
 
@@ -355,7 +355,7 @@ Everything club-specific lives under `/c/{club}`. Full-page routes render comple
 | POST | `/c/{club}/rounds/{month}/ballot` | Save ballot + guesses, or the vote in a final |
 | GET | `/c/{club}/rounds/{month}/songs/{id}/audio` | A song's audio, during voting (§5.6) |
 | GET | `/c/{club}/rounds/{month}/results` | Results (`closed` only; 404/redirect otherwise) |
-| GET | `/c/{club}/stats` | Leaderboard and stats for the open season, `?season=N` or `?season=all` |
+| GET | `/c/{club}/stats` | Past rounds, leaderboard and stats for the open season, `?season=N` or `?season=all` |
 | GET | `/c/{club}/stats/players/{id}` | Per-player drill-down |
 | GET | `/c/{club}/admin` | Admin dashboard: players, current round |
 | POST | `/c/{club}/admin/players` | Add / deactivate players, toggle admin |
@@ -393,7 +393,7 @@ The round and results pages open with a trail of season (linking to its stats), 
 
 ### 8.4 Current Player and Admin Without Auth
 
-For now: `/c/{club}/whoami` shows a list of the club's players; choosing one stores their `player_id` in a signed cookie (one cookie per club, e.g. `mc_{slug}`). A middleware reads it and puts the `Player` on the context. Admin routes additionally require `player.is_admin`. Because the first admin can't be created through the web UI, `musiclub player add --club SLUG --name NAME [--admin]` bootstraps players from the CLI; the admin page refuses to retire or demote a club's last active admin. This is a convenience, not security. Anyone in the club can pick anyone. Strangers are kept out by the slug: `musiclub club add` generates a random one (128 bits, hex), so the club link doubles as its password, and no page lists the clubs. `musiclub club list` recovers a lost link and `musiclub club rotate` replaces a leaked one. It does give a clean seam: when real auth is added later, only this middleware changes.
+For now: `/c/{club}/whoami` explains how the club works (with an FAQ) and shows a list of the club's players (the club's home page sends anyone unknown there); choosing one stores their `player_id` in a signed cookie (one cookie per club, e.g. `mc_{slug}`). A middleware reads it and puts the `Player` on the context. Admin routes additionally require `player.is_admin`. Because the first admin can't be created through the web UI, `musiclub player add --club SLUG --name NAME [--admin]` bootstraps players from the CLI; the admin page refuses to retire or demote a club's last active admin. This is a convenience, not security. Anyone in the club can pick anyone. Strangers are kept out by the slug: `musiclub club add` generates a random one (128 bits, hex), so the club link doubles as its password, and no page lists the clubs. `musiclub club list` recovers a lost link and `musiclub club rotate` replaces a leaked one. It does give a clean seam: when real auth is added later, only this middleware changes.
 
 ## 9. Statistics
 
@@ -402,9 +402,11 @@ All computed with SQL over the views in §7, filtered by `club_id` (and `round_i
 ### 9.1 Monthly
 
 - **Winners:** Best Song (most favourite votes), Best Theme Fit (most best-fit votes), and Overall (favourite + best-fit votes combined). Ties list all winners. Shown with submitter, vote counts and featured quotes.
-- **Points** per player, broken down by event kind (votes, category bonuses, trendsetter).
+- **Points** per player, broken down by event kind (votes, trendsetter), as bars; zero scorers included.
+- **Reviews:** every vote and comment, under its song.
+- **Points of interest:** best, worst and most improved guessers; easiest and trickiest songs; best bonus track.
+- **Season so far:** points over time, guess percentages and wins, up to this round rather than today.
 - **Guessing:**
-  - Overall correct-guess percentage for the round.
   - Per guesser: percentage of their guesses that were correct.
   - **Per submitter ("guessability"):** of all guesses made about this player's song, what percentage named them. Highest = *easiest to guess*, lowest = *hardest to guess*.
 
@@ -426,13 +428,15 @@ ORDER BY pct DESC;
 
 ### 9.2 Cumulative (per season, or all time)
 
-- **Leaderboard:** total points, rounds played, average per round (`player_totals`).
+- **Leaderboard:** total points, rounds played, average per round.
 - **Honours:** number of times each player has won Best Song, Best Theme Fit, Overall and song of the season; trendsetter total.
-- **Guessing:** same three guess stats as monthly, aggregated over all closed rounds. Because the number of players varies per round, also show the chance baseline for context (a random full assignment is correct about 1 in *n−1* of the time).
+- **Guessing:** each player's percentage, and how often their songs are guessed.
 - **Guess matrix:** "how often does *A* correctly guess *B*'s songs" as a plain HTML table (heatmap by CSS).
-- **Points over time:** inline server-rendered SVG, no JS chart library.
+- **Guessing by round:** each player's percentage in every round.
+- **Bonus tracks:** who has played theirs and the points it won; who hasn't yet.
+- **Points over time:** inline server-rendered SVG (`web/chart.go`), no JS chart library.
 
-`internal/stats` exposes functions like `MonthSummary(roundID)` and `Leaderboard(clubID)` that return view-model structs; templates only render.
+`internal/stats` exposes functions like `MonthSummary(roundID)` and `ClubStats(clubID)` that return view-model structs; templates only render.
 
 ## 10. Lifecycle Service (`internal/rounds`)
 
@@ -461,8 +465,8 @@ type Service interface {
 
 - **Player misses the submission deadline:** has no song, still votes. Their guess set covers all submitters (§6.1).
 - **Player misses voting:** earns no voting-derived points from *their* ballot, but their song still receives votes and points.
-- **Tied winners:** every tied song gets the category bonus and appears as a joint winner; quotes can be picked for each.
-- **Zero votes in a category:** no winner, no bonus.
+- **Tied winners:** every tied song wins and appears as a joint winner; quotes can be picked for each.
+- **Zero votes in a category:** no winner.
 - **Trendsetter ties on timestamp:** earliest `submitted_at`, then lowest `id`.
 - **Three+ identical songs:** the first submitter gets one point per *other* entry (so 2 points for 3 total).
 - **Players joining/leaving:** `active` flag plus deriving a round's participants from its submissions and ballots rather than the live player list, so history is stable.
@@ -509,8 +513,8 @@ The whole state is one file. Simplest: a host cron running `sqlite3 club.db ".ba
 These are my interpretations of the rules; each is a small, local change if wrong.
 
 1. **Own-song votes:** a player cannot vote for their own song in either category.
-2. **Category bonus:** +1 *per category won*, so a song winning both categories earns +2 (a single "+1 for winning either" would be a small change to the `score_events` view).
-3. **Overall winner:** favourite votes + best-fit votes combined. It is a stat/honour only and earns no extra points.
+2. **Category wins** earn no points.
+3. **Overall:** a round's "most votes overall" combines both categories. A player's *overall wins* are different: their wins in either category.
 4. **Duplicates in voting:** duplicate songs appear as separate entries and are voted on and scored independently; each entry's submitter gets the votes cast for it.
 5. **Featured quotes:** taken from the voters' comments on the winning songs (the favourite comment for the Best Song winner, the best-fit comment for the Best Theme winner). If you meant the submitter's own `note` as well, it is trivial to offer it as another candidate in the picker.
 6. **`review` phase:** introduced so the admin can curate quotes and fix duplicates *before* the reveal. Results stay hidden until the admin publishes.

@@ -2,134 +2,150 @@
 {{template "crumbs" .}}
 <h1>“{{.Data.Round.Theme}}”</h1>
 <p class="picker" title="Picked this theme">{{.Data.Round.PickerName}}</p>
+{{with .Data.Summary}}
 
 <h2>Winners</h2>
 <div class="winners">
-  <h3>Best Song</h3>
-  {{range .Data.Summary.Winners.Favorite}}
-  <div class="tab best-song">
-    {{template "tab-row" .Submission.Title}}
-    {{template "tab-name" .SubmitterName}}
-    {{template "tab-row" .Submission.Artist}}
+  {{$category := ""}}
+  {{range .Winners}}
+  {{if ne .Category $category}}{{$category = .Category}}<h3>{{if eq .Category "favorite"}}Best Song{{else if eq .Category "best_fit"}}Best Theme Fit{{else}}Most Votes Overall{{end}}</h3>{{end}}
+  <div class="tab {{if eq .Category "favorite"}}best-song{{else if eq .Category "best_fit"}}best-theme{{else}}best-both{{end}}">
+    {{template "tab-row" .Title}}
+    {{template "tab-name" .Submitter}}
+    {{template "tab-row" .Artist}}
   </div>
   <p class="muted">{{.Votes}} vote{{if ne .Votes 1}}s{{end}}</p>
-  {{else}}
-  <p class="muted">No votes cast.</p>
+  {{range .Quotes}}
+  <figure class="quote">
+    <blockquote>“{{.Text}}”</blockquote>
+    {{with .Voter}}<figcaption>{{.}}</figcaption>{{end}}
+  </figure>
   {{end}}
-
-  <h3>Best Theme Fit</h3>
-  {{range .Data.Summary.Winners.BestFit}}
-  <div class="tab best-theme">
-    {{template "tab-row" .Submission.Title}}
-    {{template "tab-name" .SubmitterName}}
-    {{template "tab-row" .Submission.Artist}}
-  </div>
-  <p class="muted">{{.Votes}} vote{{if ne .Votes 1}}s{{end}}</p>
-  {{else}}
-  <p class="muted">No votes cast.</p>
-  {{end}}
-
-  <h3>Overall</h3>
-  {{range .Data.Summary.Winners.Overall}}
-  <div class="tab best-both">
-    {{template "tab-row" .Submission.Title}}
-    {{template "tab-name" .SubmitterName}}
-    {{template "tab-row" .Submission.Artist}}
-  </div>
-  <p class="muted">{{.Votes}} vote{{if ne .Votes 1}}s{{end}}</p>
   {{else}}
   <p class="muted">No votes cast.</p>
   {{end}}
 </div>
 
-<h2>All Songs</h2>
-<ul class="plain">
-  {{range .Data.Summary.Songs}}
+{{with .Highlights}}
+<h2>Points of Interest</h2>
+<dl class="tiles">
+  {{range .}}<div><dt>{{.Label}}</dt><dd><strong>{{.Who}}</strong>{{.Detail}}</dd></div>
+  {{end}}
+</dl>
+{{end}}
+
+<h2>Songs &amp; Reviews</h2>
+<ul class="plain reveal">
+  {{range .Songs}}
   <li>
-    <strong>{{.Submission.Artist}} — {{.Submission.Title}}</strong>
-    <span class="muted">(submitted by {{.SubmitterName}})</span>
-    {{if .Submission.Note}}<br><span class="muted">"{{.Submission.Note}}"</span>{{end}}
-    <br><a href="{{.Submission.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
+    <div class="song">
+      <div>
+        <a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{.Title}}</a>{{if .IsBonus}} <span class="tag">bonus</span>{{end}}
+        <div class="muted">{{.Artist}}</div>
+      </div>
+      <span class="who">{{.Submitter}}</span>
+    </div>
+    {{if .Note}}<p class="muted">“{{.Note}}”</p>{{end}}
+    {{if .Reviews}}
+    <details>
+      <summary class="more">{{if .FavoriteVotes}}<span class="dot fav"></span>{{.FavoriteVotes}} best song {{end}}{{if .BestFitVotes}}<span class="dot fit"></span>{{.BestFitVotes}} best theme{{end}}</summary>
+      <ul class="plain">
+        {{range .Reviews}}<li><span class="dot {{if eq .Category "favorite"}}fav{{else}}fit{{end}}" title="{{if eq .Category "favorite"}}Best song{{else}}Best theme{{end}}"></span><strong>{{.Voter}}</strong>{{if .Comment}} “{{.Comment}}”{{end}}</li>
+        {{end}}
+      </ul>
+    </details>
+    {{end}}
   </li>
   {{else}}
   <li class="muted">Nobody submitted a song this round.</li>
   {{end}}
 </ul>
 
-{{if .Data.Summary.FeaturedQuotes}}
-<h2>Featured Quotes</h2>
-<ul>
-{{range .Data.Summary.FeaturedQuotes}}
-  <li>
-    <blockquote>"{{.Quote.Quote}}"</blockquote>
-    <cite>— {{if .VoterName}}{{.VoterName}}{{else}}Anonymous{{end}} on <strong>{{if eq .Quote.Category "favorite"}}Best Song{{else}}Best Theme Fit{{end}}</strong></cite>
-  </li>
-{{end}}
-</ul>
-{{end}}
-
-<h2>Points Breakdown</h2>
-<table>
-  <thead>
-    <tr>
-      <th>Player</th>
-      <th>Total</th>
-      <th>Fav Votes</th>
-      <th>Fit Votes</th>
-      <th>Fav Win</th>
-      <th>Fit Win</th>
-      <th>Trendsetter</th>
-    </tr>
-  </thead>
+<h2>Scores</h2>
+{{with $players := .ByRound}}
+<p class="legend"><span><span class="dot fav"></span>Best song votes</span> <span><span class="dot fit"></span>Best theme votes</span> <span><span class="dot trend"></span>Trendsetter</span></p>
+<table class="scores">
+  <thead><tr><th>Player</th><th>Votes</th><th class="num">Round</th><th class="num">Season</th></tr></thead>
   <tbody>
-    {{range .Data.Summary.PlayerPoints}}
+    {{$max := (index $players 0).Last.Points}}
+    {{range $players}}{{$season := .Points}}
     <tr>
-      <td><a href="/c/{{$.Club.Slug}}/stats/players/{{.PlayerID}}">{{.Name}}</a></td>
-      <td><strong>{{.Total}}</strong></td>
-      <td>{{.FavoriteVotes}}</td>
-      <td>{{.BestFitVotes}}</td>
-      <td>{{.FavoriteWins}}</td>
-      <td>{{.BestFitWins}}</td>
-      <td>{{.Trendsetter}}</td>
+      <th><a href="/c/{{$.Club.Slug}}/stats/players/{{.PlayerID}}">{{.Name}}</a></th>
+      {{with .Last}}
+      <td><div class="bar" style="--max: {{$max}}">
+        {{- if .FavoriteVotes}}<span class="fav" style="--n: {{.FavoriteVotes}}" title="Best song votes">{{.FavoriteVotes}}</span>{{end}}
+        {{- if .BestFitVotes}}<span class="fit" style="--n: {{.BestFitVotes}}" title="Best theme votes">{{.BestFitVotes}}</span>{{end}}
+        {{- if .Trendsetter}}<span class="trend" style="--n: {{.Trendsetter}}" title="Trendsetter">{{.Trendsetter}}</span>{{end -}}
+      </div></td>
+      <td class="num"><strong>{{.Points}}</strong></td>
+      {{end}}
+      <td class="num">{{$season}}</td>
     </tr>
-    {{else}}
-    <tr><td colspan="7" class="muted">No points were scored.</td></tr>
     {{end}}
   </tbody>
 </table>
+{{else}}
+<p class="muted">No points were scored.</p>
+{{end}}
 
-<h2>Guessing Stats</h2>
-<p>Overall correct guesses: <strong>{{printf "%.1f" .Data.Summary.GuessStats.OverallCorrectPct}}%</strong></p>
+{{if $.Data.Race}}
+<h2>Season So Far</h2>
+{{template "race" $.Data.Race}}
+{{template "points-history" .History}}
+{{end}}
 
-<div class="guesses-layout">
+{{if .Guesses}}
+<h2>Who Guessed Whom</h2>
+<p>Down the side is each song and who really submitted it; across the top, who was guessing.</p>
+<div class="scroll">
+<table class="sticky grid">
+  <thead><tr><th>Song</th>{{range .History.Players}}{{if .Last.Total}}<th>{{.Name}}</th>{{end}}{{end}}<th>Right</th></tr></thead>
+  <tbody>
+    {{range $song := .Songs}}{{$guesses := index $.Data.Summary.Guesses .ID}}
+    <tr>
+      <th><span class="who">{{.Submitter}}</span>{{if .IsBonus}} <span class="tag">bonus</span>{{end}}<div class="title" title="{{.Title}}">{{.Title}}</div></th>
+      {{range $.Data.Summary.History.Players}}{{if .Last.Total}}{{$guess := index $guesses .PlayerID}}{{if eq .PlayerID $song.PlayerID}}<td class="self" aria-label="Their own song"></td>{{else if $guess.Correct}}<td class="right">✓</td>{{else}}<td class="wrong">{{$guess.Name}}</td>{{end}}{{end}}{{end}}
+      <td>{{.Correct}}/{{.Total}}</td>
+    </tr>
+    {{end}}
+  </tbody>
+  <tfoot><tr><th>Right</th>{{range .History.Players}}{{with .Last}}{{if .Total}}<td>{{.Correct}}/{{.Total}}</td>{{end}}{{end}}{{end}}<td></td></tr></tfoot>
+</table>
+</div>
+{{end}}
+
+{{if .History.Players}}
+<h2>Winners’ Corner</h2>
+<p class="muted">Season {{$.Data.Round.Season}}, up to this round.</p>
+<div class="pair">
   <div>
-    <h3>Easiest to Guess</h3>
+    <h3>Guessing</h3>
     <table>
-      <thead><tr><th>Submitter</th><th>Correct %</th></tr></thead>
+      <thead><tr><th>Player</th><th class="num">Round</th><th class="num">Season</th></tr></thead>
       <tbody>
-        {{range .Data.Summary.GuessStats.BySubmitter}}
-        <tr><td>{{.Name}}</td><td>{{printf "%.1f" .Pct}}% ({{.Correct}}/{{.Total}})</td></tr>
-        {{else}}
-        <tr><td colspan="2" class="muted">No guesses were made.</td></tr>
+        {{range .History.Players}}<tr><td>{{.Name}}</td><td class="num">{{with .Last}}{{if .Total}}{{printf "%.0f" .Pct}}%{{else}}–{{end}}&nbsp;<span class="medal">{{medal .GuessPlace}}</span>{{end}}</td><td class="num">{{printf "%.0f" .Pct}}%&nbsp;<span class="medal">{{medal .GuessPlace}}</span></td></tr>
         {{end}}
       </tbody>
     </table>
   </div>
   <div>
-    <h3>Best Guessers</h3>
+    <h3>Wins</h3>
     <table>
-      <thead><tr><th>Guesser</th><th>Correct %</th></tr></thead>
+      <thead><tr><th>Player</th><th class="num">Song</th><th class="num">Theme</th><th class="num">Overall</th></tr></thead>
       <tbody>
-        {{range .Data.Summary.GuessStats.ByGuesser}}
-        <tr><td>{{.Name}}</td><td>{{printf "%.1f" .Pct}}% ({{.Correct}}/{{.Total}})</td></tr>
-        {{else}}
-        <tr><td colspan="2" class="muted">No guesses were made.</td></tr>
+        {{range .History.Players}}<tr><td>{{.Name}}</td><td class="num">{{or .FavoriteWins ""}}</td><td class="num">{{or .BestFitWins ""}}</td><td class="num">{{.Wins}}&nbsp;<span class="medal">{{medal .WinsPlace}}</span></td></tr>
         {{end}}
       </tbody>
     </table>
   </div>
 </div>
+{{end}}
+
+{{end}}
+{{with .Data.Current}}
+<h2>Next Up</h2>
+<p><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}">{{.Month}}</a>: {{.Summary}}.</p>
+{{end}}
 
 <p><a href="/c/{{.Club.Slug}}/stats?season={{.Data.Round.Season}}">View Season {{.Data.Round.Season}} Stats &rarr;</a></p>
-<p><a href="/c/{{.Club.Slug}}">← Current round</a></p>
 {{end}}

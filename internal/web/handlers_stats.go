@@ -42,11 +42,19 @@ func (s *Server) handleRoundResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	current, err := s.currentRound(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
 	s.render(w, r, http.StatusOK, "results", page{
 		Title: "Results - " + rnd.Month,
 		Data: map[string]any{
 			"Round":   rnd,
 			"Summary": summary,
+			"Current": current,
+			"Race":    newRace(summary.History),
 		},
 	})
 }
@@ -83,6 +91,7 @@ func (s *Server) handleClubStats(w http.ResponseWriter, r *http.Request) {
 		Title: "Stats - " + club.Name,
 		Data: map[string]any{
 			"ClubStats": cs,
+			"Race":      newRace(cs.History),
 			"Season":    season,
 			"Seasons":   seasons,
 		},
@@ -107,7 +116,7 @@ func (s *Server) handlePlayerStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.render(w, r, http.StatusOK, "player_stats", page{
-		Title: "Stats - " + profile.Player.Name,
+		Title: "Stats - " + profile.Name,
 		Data: map[string]any{
 			"Profile": profile,
 		},

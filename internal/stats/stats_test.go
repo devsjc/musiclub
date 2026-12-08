@@ -104,68 +104,62 @@ func setupClosedRound(t *testing.T) (*Store, *rounds.Service, domain.Club, domai
 }
 
 func TestMonthSummary(t *testing.T) {
-	statsStore, _, _, r, sam, kit, pat := setupClosedRound(t)
-	ctx := context.Background()
+	statsStore, _, _, r, sam, _, pat := setupClosedRound(t)
 
-	summary, err := statsStore.MonthSummary(ctx, r.ID)
+	sum, err := statsStore.MonthSummary(context.Background(), r.ID)
 	require.NoError(t, err)
-	require.Equal(t, r.ID, summary.RoundID)
 
-	// Best Fit Winner should be Pat's song (2 votes)
-	require.Len(t, summary.Winners.BestFit, 1)
-	require.Equal(t, "Bowie", summary.Winners.BestFit[0].Submission.Artist)
-	require.Equal(t, pat.Name, summary.Winners.BestFit[0].SubmitterName)
-	require.Equal(t, 2, summary.Winners.BestFit[0].Votes)
+	// Kit and Sam tie for best song; Pat wins best fit, and has the most votes overall.
+	var winners []string
+	for _, w := range sum.Winners {
+		winners = append(winners, w.Category+" "+w.Submitter)
+	}
+	require.ElementsMatch(t, []string{"favorite kit", "favorite sam", "best_fit pat", "overall pat"}, winners)
+	require.Equal(t, []Quote{{Text: "Pat fits rain!"}}, sum.Winners[2].Quotes)
+	require.Empty(t, sum.Winners[3].Quotes)
 
-	// Overall Winner should be Pat's song (2 votes total)
-	require.Len(t, summary.Winners.Overall, 1)
-	require.Equal(t, pat.Name, summary.Winners.Overall[0].SubmitterName)
+	require.Len(t, sum.Songs, 3)
+	top := sum.Songs[0]
+	require.Equal(t, "Bowie", top.Artist)
+	require.Equal(t, 2, top.Votes())
+	require.Equal(t, Guesses{Correct: 2, Total: 2}, top.Guesses)
+	require.Equal(t, []Review{{"best_fit", "kit", "Pat's song fits best"}, {"best_fit", "sam", "Pat fits rain"}}, top.Reviews)
+	require.Equal(t, Guess{Name: "pat", Correct: true}, sum.Guesses[top.ID][sam.ID])
 
-	// All songs reveal
-	require.Len(t, summary.Songs, 3)
-
-	// Featured quotes
-	require.Len(t, summary.FeaturedQuotes, 1)
-	require.Equal(t, "Pat fits rain!", summary.FeaturedQuotes[0].Quote.Quote)
-
-	// Guess stats: 4 guesses cast total, all 4 correct = 100%
-	require.Equal(t, 100.0, summary.GuessStats.OverallCorrectPct)
-
-	// Player points breakdown
-	require.NotEmpty(t, summary.PlayerPoints)
-	_ = sam
-	_ = kit
+	// Everyone who took part has a score.
+	require.Len(t, sum.History.Players, 3)
+	p := sum.ByRound()[0]
+	require.Equal(t, pat.ID, p.PlayerID)
+	require.Equal(t, 1, p.Wins())
+	require.Zero(t, p.GuessPlace, "pat made no guesses")
 }
 
 func TestClubStats(t *testing.T) {
-	statsStore, svc, club, _, _, _, pat := setupClosedRound(t)
+	statsStore, svc, club, _, sam, kit, pat := setupClosedRound(t)
 	ctx := context.Background()
 	open, err := store.NewRounds(statsStore.db).Current(ctx, club.ID)
 	require.NoError(t, err)
 	require.NoError(t, svc.SetTheme(ctx, club.ID, open.ID, open.PickerID, "Sun"))
-	_, err = svc.SubmitSong(ctx, club.ID, open.ID, pat.ID, rounds.Song{Artist: "Nina", Title: "Song 4", URL: "https://example.com/4"})
-	require.NoError(t, err)
+	for _, bonus := range []bool{false, true} {
+		_, err = svc.SubmitSong(ctx, club.ID, open.ID, pat.ID, rounds.Song{Artist: "Nina", Title: "Song 4", URL: "https://example.com/4", IsBonus: bonus})
+		require.NoError(t, err)
+	}
 
 	cs, err := statsStore.ClubStats(ctx, club.ID, 0)
 	require.NoError(t, err)
 
-	require.Equal(t, club.ID, cs.ClubID)
-	require.NotEmpty(t, cs.Leaderboard)
-	require.NotEmpty(t, cs.Honours)
-	require.Len(t, cs.MatrixPlayers, 3) // Sam, Kit, Pat
-
-	// Pat leads, with a song in the open round not yet counting as played.
-	top := cs.Leaderboard[0]
+	// Pat leads, with songs in the open round not yet counting.
+	require.Len(t, cs.History.Players, 3)
+	top := cs.History.Players[0]
 	require.Equal(t, pat.ID, top.PlayerID)
-	require.Equal(t, 3, top.TotalPoints)
-	require.Equal(t, 1, top.RoundsPlayed)
-	require.Equal(t, 3.0, top.AvgPerRound)
-	for _, h := range cs.Honours {
-		require.Equal(t, h.PlayerID == pat.ID, h.OverallWins == 1, h.Name)
+	require.Equal(t, 2, top.Points)
+	require.Equal(t, 1, top.Played)
+	require.Equal(t, Guesses{2, 2}, top.About)
+	require.Equal(t, Guesses{1, 1}, cs.Matrix[sam.ID][kit.ID])
+	require.Zero(t, cs.Matrix[pat.ID][kit.ID])
+	for _, b := range cs.Bonuses {
+		require.Empty(t, b.Title, "a bonus track in the open round is secret")
 	}
-
-	// Guess Matrix check
-	require.NotEmpty(t, cs.GuessMatrix)
 }
 
 func TestPlayerProfile(t *testing.T) {
@@ -175,11 +169,11 @@ func TestPlayerProfile(t *testing.T) {
 	prof, err := statsStore.PlayerProfile(ctx, club.ID, pat.ID)
 	require.NoError(t, err)
 
-	require.Equal(t, pat.ID, prof.Player.ID)
-	require.Equal(t, 1, prof.RoundsPlayed)
-	require.Equal(t, 1, prof.Honours.BestFitWins)
-	require.Equal(t, 1, prof.Honours.OverallWins)
-	require.Equal(t, 3, prof.TotalPoints) // two votes and a category win
+	require.Equal(t, pat.ID, prof.PlayerID)
+	require.Equal(t, 1, prof.Played)
+	require.Equal(t, 1, prof.BestFitWins)
+	require.Equal(t, 1, prof.Wins())
+	require.Equal(t, 2, prof.Points) // two votes
 	require.Len(t, prof.Songs, 1)
 	require.Equal(t, "Bowie", prof.Songs[0].Artist)
 }

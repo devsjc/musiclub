@@ -1,47 +1,27 @@
+{{/* Each choice disables that player for the other songs of its kind: main or bonus. */}}
 {{define "guesses_fragment"}}
 <fieldset id="guesses-fieldset">
   <legend>Guesses</legend>
   <p>Who submitted each song?</p>
-  {{$player := $.Player}}
-  {{$form := $.Data.Guesses}}
-  {{$club := $.Club}}
-  {{$roundMonth := $.Data.Month}}
-  {{$players := $.Data.Players}}
-  {{range $.Data.Songs}}
-    {{if ne .PlayerID $player.ID}}
-    {{$selectName := printf "guess_%d" .ID}}
-    {{$currentSelection := index $form $selectName}}
-  {{$subID := .ID}}
+  {{$guesses := .Data.Guesses}}
+  {{range $song := .Data.Songs}}
+    {{if ne .PlayerID $.Player.ID}}
+    {{$field := printf "guess_%d" .ID}}
     <p>
-      <label>{{.Artist}} — {{.Title}}<br>
-      <select name="{{$selectName}}" required 
-              hx-get="/c/{{$club.Slug}}/rounds/{{$roundMonth}}/ballot-guesses"
+      <label>{{.Artist}} — {{.Title}}{{if .IsBonus}} <span class="tag">bonus</span>{{end}}<br>
+      <select name="{{$field}}" required
+              hx-get="/c/{{$.Club.Slug}}/rounds/{{$.Data.Month}}/ballot-guesses"
               hx-include="#guesses-fieldset"
               hx-target="#guesses-fieldset"
               hx-swap="outerHTML">
         <option value="">-- Who is it? --</option>
-        {{range $players}}
-          {{if ne .ID $player.ID}}
-            {{$candidateID := printf "%d" .ID}}
-            {{$isSelected := false}}
-            {{if $currentSelection}}
-              {{if eq (index $currentSelection 0) $candidateID}}
-                {{$isSelected = true}}
-              {{end}}
-            {{end}}
-            
-            {{$isDisabled := false}}
-            {{if not $isSelected}}
-              {{range $k, $v := $form}}
-                {{if and (ne $k $selectName) (eq (index $v 0) $candidateID)}}
-                  {{$isDisabled = true}}
-                {{end}}
-              {{end}}
-            {{end}}
-            
-            <option value="{{.ID}}"{{if $isSelected}} selected{{end}}{{if $isDisabled}} disabled{{end}}>{{.Name}}</option>
-          {{end}}
-        {{end}}
+        {{range $.Data.Players}}{{if ne .ID $.Player.ID}}
+          {{$id := print .ID}}
+          {{$selected := eq ($guesses.Get $field) $id}}
+          {{$taken := false}}
+          {{range $.Data.Songs}}{{if and (eq .IsBonus $song.IsBonus) (eq ($guesses.Get (printf "guess_%d" .ID)) $id)}}{{$taken = true}}{{end}}{{end}}
+          <option value="{{.ID}}"{{if $selected}} selected{{else if $taken}} disabled{{end}}>{{.Name}}</option>
+        {{end}}{{end}}
       </select>
       </label>
     </p>

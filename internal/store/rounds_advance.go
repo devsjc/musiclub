@@ -19,12 +19,13 @@ const advance = `
 	           ELSE voting_due_at END
 	 WHERE phase IN ('submitting', 'voting')`
 
-// AdvancePhases advances every round whose deadline has passed or whose active
-// players have all submitted or voted.
+// AdvancePhases advances every round whose deadline has passed, or whose active
+// players have all voted. Submitting waits for the deadline (or an admin), so that
+// there is time to add a bonus track.
 func (s *Rounds) AdvancePhases(ctx context.Context, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, advance+`
 		AND (CASE phase WHEN 'submitting' THEN submissions_due_at ELSE voting_due_at END <= ?1
-		     OR NOT EXISTS (SELECT 1 FROM checklist c WHERE c.round_id = rounds.id AND c.active AND NOT c.done))`,
+		     OR phase = 'voting' AND NOT EXISTS (SELECT 1 FROM checklist c WHERE c.round_id = rounds.id AND c.active AND NOT c.done))`,
 		now.UTC().Format(sqliteTime))
 	return err
 }

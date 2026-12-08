@@ -1,12 +1,64 @@
+{{/* The first page anyone sees: how the club works, then who they are. */}}
 {{define "content"}}
-<h1>Who are you?</h1>
+<div class="welcome">
+<h1>Welcome!</h1>
+<p>Welcome to, and thanks for agreeing to take part in, this hip (super cool) new music club!</p>
+<p>Every month is a new <strong>round</strong>, where one of you will be randomly selected to <strong>pick a theme</strong>. You’ll then have <strong>two weeks</strong> to kick your musical brain into gear and <strong>submit a song</strong> you think best fits that theme (you’ll be able to argue your corner!).</p>
+<p>The last two weeks of the month mean it’s <strong>voting time</strong>! Once submissions close, you’ll submit a ballot for <strong>“best song”</strong> and <strong>“best theme fit”</strong>, giving an optional short reasoning for each.</p>
+<p>Then we’ll separate the wheat from the chaff; the best from the rest; and see whose musical nous brings down the house – with a comprehensive breakdown of everyone’s performance – and pick the theme for the next round.</p>
+<p>Once everyone has picked a theme and all rounds are complete – well, for posterity’s sake, we obviously must find the <strong>best of the best</strong>…</p>
+<p>Have fun and happy musicing!</p>
+
+<h2>FAQ</h2>
+<div class="faq">
+  <details>
+    <summary>How are points awarded?</summary>
+    <p>You get <strong>a point for every vote</strong> your song receives, whether for best song or best theme fit. Winning a category is an honour, which we keep count of, but it earns no extra points. Neither does guessing.</p>
+    <p>There is also the <strong>trendsetter</strong> bonus: see the next question.</p>
+  </details>
+  <details>
+    <summary>What if two people pick the same song?</summary>
+    <p>That’s allowed. Both entries go to the vote, and each person gets the votes cast for theirs. Whoever submitted it first is the <strong>trendsetter</strong>, and gets an extra point for each other person who picked it.</p>
+  </details>
+  <details>
+    <summary>What is a bonus track?</summary>
+    <p><strong>Once a season</strong>, you can play a <strong>second song</strong> in a round. Submit your usual song first, and the option appears, until submissions close. Voters are told which songs are bonus tracks, and it earns points like any other.</p>
+  </details>
+  <details>
+    <summary>How does voting and guessing work?</summary>
+    <p>Pick a best song and a best theme fit. They must be <strong>different songs</strong>, and <strong>neither can be yours</strong>. You also <strong>guess who</strong> submitted each of the other songs, naming each person once (bonus tracks are guessed separately). Songs are anonymous until the results are published.</p>
+  </details>
+  <details>
+    <summary>What are the deadlines?</summary>
+    <p>You have <strong>{{.Club.SubmissionDays}} days</strong> to submit a song, then <strong>{{.Club.VotingDays}} days</strong> to vote. An admin can open voting early, and it closes early once everyone has voted. An admin then publishes the results.</p>
+  </details>
+  <details>
+    <summary>What if I miss a deadline, or change my mind?</summary>
+    <p>If you miss submissions you can still vote. If you miss voting, your song can still win votes. A submitted song or ballot can’t be edited, but while submissions are open an admin can remove your song so you can send another.</p>
+  </details>
+  <details>
+    <summary>What is a season, and the best of the best?</summary>
+    <p>A <strong>season</strong> is one round for each player to pick a theme, followed by a <strong>final</strong>. The final is between the best song winners from those rounds: everyone gets one vote, not for their own, and the winner is the <strong>song of the season</strong>. It earns no points.</p>
+  </details>
+  <details>
+    <summary>Can we carry on after finding the best of the best?</summary>
+    <p>Absolutely. A <strong>new season</strong> starts as soon as the final’s results are published, with everyone picking a theme again.</p>
+  </details>
+  <details>
+    <summary>Do season stats carry over?</summary>
+    <p>Each season <strong>starts from zero</strong>, with a fresh bonus track. Past seasons are still there to look back on, and the “All time” stats add them all together.</p>
+  </details>
+</div>
+</div>
+
+<h2>Who are you?</h2>
 {{if .Data}}
 <form method="post" action="/c/{{.Club.Slug}}/whoami">
   <ul class="plain">
   {{range .Data}}<li><button name="player_id" value="{{.ID}}">{{.Name}}</button></li>
   {{end}}</ul>
 </form>
-<p class="muted">This just remembers your choice on this device; it isn't a login.</p>
+<p class="muted">This just remembers your choice on this device; it isn’t a login.</p>
 {{else}}
 <p class="muted">This club has no players yet. Ask an admin to add some.</p>
 {{end}}

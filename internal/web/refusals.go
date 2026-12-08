@@ -61,6 +61,7 @@ var (
 	submitRefusals = refusals{
 		refuse(http.StatusConflict, "Submissions aren't open for this round.", store.ErrWrongPhase, store.ErrDeadlinePassed),
 		refuse(http.StatusConflict, "You have already submitted a song.", store.ErrAlreadySubmitted),
+		refuse(http.StatusConflict, "", store.ErrBonusUsed),
 		refuse(http.StatusUnprocessableEntity, "",
 			rounds.ErrArtistRequired, rounds.ErrTitleRequired, rounds.ErrSongFieldLong, rounds.ErrSongUnreadable,
 			rounds.ErrNoteTooLong, rounds.ErrMatchedLink, linkresolver.ErrURLRequired, linkresolver.ErrURLTooLong,

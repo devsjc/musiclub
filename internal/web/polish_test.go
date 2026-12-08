@@ -110,7 +110,8 @@ func TestEmptyStates(t *testing.T) {
 	body := e.do("GET", "/c/friends", &sam, c, nil).Body.String()
 	require.Contains(t, body, "No round in progress")
 	require.Contains(t, body, "Start one from the admin page")
-	body = e.do("GET", "/c/friends", nil, c, nil).Body.String()
+	kit := e.player(c, "Kit", false)
+	body = e.do("GET", "/c/friends", &kit, c, nil).Body.String()
 	require.Contains(t, body, "An admin will start the next one")
 
 	// No closed rounds: stats say so rather than showing empty tables.

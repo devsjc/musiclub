@@ -64,7 +64,7 @@ func TestSubmissionFlow(t *testing.T) {
 	// A good submission is saved and ticks the submitter off, by name only.
 	wantStatus(t, post(&sam, songValues("Queen", "Radio Ga Ga", "https://open.spotify.com/track/abc?si=x")), http.StatusSeeOther)
 	body = e.do("GET", page, &sam, c, nil).Body.String()
-	require.NotContains(t, body, `name="artist"`, "form is hidden after submitting")
+	require.Contains(t, body, `name="bonus" value="1"`, "after submitting, the form is only for a bonus track")
 	require.Contains(t, body, "Queen — Radio Ga Ga")
 	require.Contains(t, body, "✓ sam")
 

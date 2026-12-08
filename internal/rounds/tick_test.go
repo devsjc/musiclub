@@ -10,7 +10,7 @@ import (
 	"musiclub/internal/store"
 )
 
-func TestTickAdvancesSubmittingToVoting(t *testing.T) {
+func TestTickWaitsForTheSubmissionDeadline(t *testing.T) {
 	s, club, sam, _ := newService(t)
 	ctx := context.Background()
 	r, err := s.StartRound(ctx, club.ID, "2026-03")
@@ -30,13 +30,19 @@ func TestTickAdvancesSubmittingToVoting(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Since sam is the only player and has submitted, Tick should advance to voting
+	// Everyone has submitted, but there is still time to add a bonus track.
 	require.NoError(t, s.rounds.AdvancePhases(ctx, s.now()))
+	waiting, err := s.rounds.Get(ctx, club.ID, r.ID)
+	require.NoError(t, err)
+	require.Equal(t, domain.PhaseSubmitting, waiting.Phase)
+
+	due := *waiting.DueAt
+	require.NoError(t, s.rounds.AdvancePhases(ctx, due))
 	r, err = s.rounds.Get(ctx, club.ID, r.ID)
 	require.NoError(t, err)
 	require.Equal(t, domain.PhaseVoting, r.Phase)
 	require.NotNil(t, r.DueAt)
-	wantDue := s.now().AddDate(0, 0, 14) // default voting days is 14
+	wantDue := due.AddDate(0, 0, 14) // default voting days is 14
 	require.True(t, r.DueAt.Equal(wantDue))
 
 	// Submissions should have assigned positions

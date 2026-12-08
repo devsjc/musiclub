@@ -119,7 +119,11 @@ func TestClubMiddleware(t *testing.T) {
 	wantStatus(t, e.do("GET", "/c/nope", nil, c, nil), 404)
 	wantStatus(t, e.do("GET", "/c/nope/whoami", nil, c, nil), 404)
 
+	// Newcomers are sent to the welcome page.
 	rec := e.do("GET", "/c/friends", nil, c, nil)
+	wantStatus(t, rec, http.StatusSeeOther)
+	require.Equal(t, "/c/friends/whoami", rec.Header().Get("Location"))
+	rec = e.do("GET", "/c/friends/whoami", nil, c, nil)
 	wantStatus(t, rec, 200)
 	require.Contains(t, rec.Body.String(), "friends club")
 }
@@ -135,6 +139,8 @@ func TestWhoami(t *testing.T) {
 	rec := e.do("GET", "/c/friends/whoami", nil, c, nil)
 	wantStatus(t, rec, 200)
 	body := rec.Body.String()
+	require.Contains(t, body, "You have <strong>14 days</strong> to submit a song")
+	require.Contains(t, body, "</html>")
 	require.Contains(t, body, "sam")
 	require.Contains(t, body, "kit")
 	require.NotContains(t, body, "retired", "whoami should list active players only")
@@ -257,7 +263,7 @@ func TestAdminPlayerManagement(t *testing.T) {
 	req.AddCookie(samCookie)
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
-	require.NotContains(t, rec.Body.String(), "Hi sam", "retired player still recognised")
+	wantStatus(t, rec, http.StatusSeeOther) // retired player no longer recognised
 
 	// Errors re-render the page with a message and change nothing.
 	rec = post(url.Values{"action": {"add"}, "name": {"Sam"}})
@@ -388,11 +394,11 @@ func TestRoundsAreClubScopedOnTheWeb(t *testing.T) {
 	e := newEnv(t)
 	a, b := e.club("a"), e.club("b")
 	adminA := e.player(a, "Alice", true)
-	e.player(b, "Bob", true)
+	bob := e.player(b, "Bob", true)
 
 	wantStatus(t, e.do("POST", "/c/a/admin/rounds", &adminA, a, url.Values{"month": {"2026-03"}}), http.StatusSeeOther)
 	wantStatus(t, e.do("GET", "/c/a/rounds/2026-03", &adminA, a, nil), 200)
 	wantStatus(t, e.do("GET", "/c/b/rounds/2026-03", nil, b, nil), 404)
-	rec := e.do("GET", "/c/b", nil, b, nil)
+	rec := e.do("GET", "/c/b", &bob, b, nil)
 	require.Contains(t, rec.Body.String(), "No round in progress", "club b home shows club a's round")
 }

@@ -7,102 +7,134 @@ import (
 	"musiclub/internal/db"
 )
 
+// always is a month after any other.
+const always = "9999-12"
+
+type Season struct {
+	ID     int64
+	Number int
+	Closed bool
+}
+
 // Seasons returns the club's seasons, newest (the open one) first.
 func (s *Store) Seasons(ctx context.Context, clubID int64) ([]Season, error) {
 	return db.Query(ctx, s.db, func(r *sql.Rows, v *Season) error {
-		return r.Scan(&v.ID, &v.Number, &v.Closed, &v.FinalMonth)
-	}, `SELECT n.id, n.number, n.closed_at IS NOT NULL, COALESCE(r.month, '')
-		  FROM seasons n LEFT JOIN rounds r ON r.season_id = n.id AND r.is_final AND r.phase = 'closed'
-		 WHERE n.club_id = ? ORDER BY n.number DESC`, clubID)
+		return r.Scan(&v.ID, &v.Number, &v.Closed)
+	}, `SELECT id, number, closed_at IS NOT NULL FROM seasons WHERE club_id = ? ORDER BY number DESC`, clubID)
+}
+
+// PastRound is a published round, to link to its results.
+type PastRound struct {
+	Month, Theme string
+	Picker       string // empty for a final
+	Winners      string // of best song, or of the season in a final
+}
+
+type ClubStats struct {
+	Rounds  []PastRound // newest first
+	History History
+	Matrix  map[int64]map[int64]Guesses // guesser ID -> submitter ID
+	Bonuses []BonusTrack
+}
+
+// BonusTrack is a player's bonus track and how it did. It has no title if they
+// haven't played one.
+type BonusTrack struct {
+	Name          string
+	Month, Theme  string
+	Title, Artist string
+	Votes         int
 }
 
 // ClubStats covers one of the club's seasons, or all of them if seasonID is 0.
 func (s *Store) ClubStats(ctx context.Context, clubID, seasonID int64) (ClubStats, error) {
-	cs := ClubStats{ClubID: clubID}
-	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM rounds WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2) AND phase = 'closed'`, clubID, seasonID).Scan(&cs.ClosedRounds)
-	if err != nil {
+	var cs ClubStats
+	var err error
+	if cs.History, err = s.history(ctx, clubID, seasonID, always); err != nil {
 		return cs, err
 	}
 
-	cs.MatrixPlayers, err = db.Query(ctx, s.db, func(r *sql.Rows, h *PlayerMatrixHeader) error {
-		return r.Scan(&h.ID, &h.Name)
-	}, `SELECT id, name FROM players WHERE club_id = ? ORDER BY name`, clubID)
+	cs.Rounds, err = db.Query(ctx, s.db, func(r *sql.Rows, v *PastRound) error {
+		return r.Scan(&v.Month, &v.Theme, &v.Picker, &v.Winners)
+	}, `SELECT r.month, r.theme, COALESCE(p.name, ''),
+		       COALESCE((SELECT group_concat(s.title || ' (' || q.name || ')', ', ' ORDER BY s.position, s.id)
+		                   FROM winners w
+		                   JOIN submissions s ON s.id = w.submission_id
+		                   JOIN players q     ON q.id = s.player_id
+		                  WHERE w.round_id = r.id AND w.category = iif(r.is_final, 'season', 'favorite')), '')
+		  FROM rounds r LEFT JOIN players p ON p.id = r.picker_id
+		 WHERE r.club_id = ?1 AND (?2 = 0 OR r.season_id = ?2) AND r.phase = 'closed'
+		 ORDER BY r.month DESC`, clubID, seasonID)
 	if err != nil {
-		return cs, err
-	}
-
-	cs.Leaderboard, err = db.Query(ctx, s.db, func(r *sql.Rows, l *LeaderboardRow) error {
-		return r.Scan(&l.PlayerID, &l.Name, &l.TotalPoints, &l.RoundsPlayed, &l.AvgPerRound)
-	}, `SELECT player_id, name, SUM(total_points) AS points, SUM(rounds_played) AS played,
-		       COALESCE(1.0 * SUM(total_points) / NULLIF(SUM(rounds_played), 0), 0.0)
-		  FROM player_totals WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2)
-		 GROUP BY player_id
-		 ORDER BY points DESC, played DESC, name`, clubID, seasonID)
-	if err != nil {
-		return cs, err
-	}
-
-	cs.Honours, err = db.Query(ctx, s.db, func(r *sql.Rows, h *HonourRow) error {
-		return r.Scan(&h.PlayerID, &h.Name, &h.FavoriteWins, &h.BestFitWins, &h.OverallWins, &h.SeasonWins, &h.Trendsetter)
-	}, `SELECT player_id, name, SUM(favorite_wins), SUM(best_fit_wins), SUM(overall_wins), SUM(season_wins), SUM(trendsetter)
-		  FROM player_totals WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2)
-		 GROUP BY player_id
-		 ORDER BY SUM(favorite_wins + best_fit_wins) DESC, name`, clubID, seasonID)
-	if err != nil {
-		return cs, err
-	}
-
-	scope, id := "club_id", clubID
-	if seasonID != 0 {
-		scope, id = "season_id", seasonID
-	}
-	if cs.GuessStats, err = s.guessStats(ctx, scope, id); err != nil {
 		return cs, err
 	}
 
 	type cell struct {
 		guesser, submitter int64
-		pct                float64
+		Guesses
 	}
 	cells, err := db.Query(ctx, s.db, func(r *sql.Rows, c *cell) error {
-		return r.Scan(&c.guesser, &c.submitter, &c.pct)
-	}, `SELECT guesser_id, submitter_id, 100.0 * SUM(correct) / COUNT(*)
-		  FROM guess_results WHERE `+scope+` = ?
-		 GROUP BY guesser_id, submitter_id`, id)
-	cs.GuessMatrix = make(map[int64]map[int64]float64)
-	for _, c := range cells {
-		if cs.GuessMatrix[c.guesser] == nil {
-			cs.GuessMatrix[c.guesser] = make(map[int64]float64)
-		}
-		cs.GuessMatrix[c.guesser][c.submitter] = c.pct
+		return r.Scan(&c.guesser, &c.submitter, &c.Correct, &c.Total)
+	}, `SELECT guesser_id, submitter_id, SUM(correct), COUNT(*)
+		  FROM guess_results WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2)
+		 GROUP BY guesser_id, submitter_id`, clubID, seasonID)
+	if err != nil {
+		return cs, err
 	}
+	cs.Matrix = map[int64]map[int64]Guesses{}
+	for _, c := range cells {
+		if cs.Matrix[c.guesser] == nil {
+			cs.Matrix[c.guesser] = map[int64]Guesses{}
+		}
+		cs.Matrix[c.guesser][c.submitter] = c.Guesses
+	}
+
+	// Only closed rounds count, or this would say who has a bonus track in the open one.
+	cs.Bonuses, err = db.Query(ctx, s.db, func(r *sql.Rows, b *BonusTrack) error {
+		return r.Scan(&b.Name, &b.Month, &b.Theme, &b.Title, &b.Artist, &b.Votes)
+	}, `SELECT p.name, COALESCE(b.month, ''), COALESCE(b.theme, ''), COALESCE(b.title, ''), COALESCE(b.artist, ''), COALESCE(b.votes, 0)
+		  FROM players p
+		  LEFT JOIN (SELECT s.player_id, r.month, r.theme, s.title, s.artist, t.votes
+		               FROM submissions s
+		               JOIN rounds r  ON r.id = s.round_id AND r.phase = 'closed'
+		               JOIN tallies t ON t.submission_id = s.id
+		              WHERE s.is_bonus AND (?2 = 0 OR r.season_id = ?2)) b ON b.player_id = p.id
+		 WHERE p.club_id = ?1 AND (p.active OR b.title IS NOT NULL)
+		 ORDER BY b.votes DESC, p.name`, clubID, seasonID)
 	return cs, err
+}
+
+type PlayerProfile struct {
+	PlayerScore
+	Songs []PlayerSong
+}
+
+type PlayerSong struct {
+	Month, Title, Artist, URL string
+	Bonus                     bool
 }
 
 // PlayerProfile covers all seasons.
 func (s *Store) PlayerProfile(ctx context.Context, clubID, playerID int64) (PlayerProfile, error) {
 	var p PlayerProfile
-	err := s.db.QueryRowContext(ctx,
-		`SELECT p.id, p.club_id, p.name, p.active, p.is_admin,
-		        SUM(t.total_points), SUM(t.rounds_played), SUM(t.favorite_wins), SUM(t.best_fit_wins),
-		        SUM(t.overall_wins), SUM(t.season_wins), SUM(t.trendsetter)
-		   FROM players p JOIN player_totals t ON t.player_id = p.id
-		  WHERE p.club_id = ? AND p.id = ?
-		  GROUP BY p.id`, clubID, playerID).Scan(
-		&p.Player.ID, &p.Player.ClubID, &p.Player.Name, &p.Player.Active, &p.Player.IsAdmin,
-		&p.TotalPoints, &p.RoundsPlayed, &p.Honours.FavoriteWins, &p.Honours.BestFitWins,
-		&p.Honours.OverallWins, &p.Honours.SeasonWins, &p.Honours.Trendsetter)
+	err := s.db.QueryRowContext(ctx, `SELECT id, name FROM players WHERE club_id = ? AND id = ?`, clubID, playerID).Scan(&p.PlayerID, &p.Name)
 	if err != nil {
 		return p, err
 	}
-	p.Honours.PlayerID, p.Honours.Name = p.Player.ID, p.Player.Name
-
-	p.Songs, err = db.Query(ctx, s.db, func(r *sql.Rows, v *PlayerSongReveal) error {
-		return r.Scan(&v.Month, &v.Title, &v.Artist, &v.URL)
-	}, `SELECT r.month, s.title, s.artist, s.url
+	totals, err := s.scores(ctx, "club_id", "TRUE", clubID, 0, always)
+	if err != nil {
+		return p, err
+	}
+	for _, t := range totals {
+		if t.PlayerID == playerID {
+			p.PlayerScore = t
+		}
+	}
+	p.Songs, err = db.Query(ctx, s.db, func(r *sql.Rows, v *PlayerSong) error {
+		return r.Scan(&v.Month, &v.Title, &v.Artist, &v.URL, &v.Bonus)
+	}, `SELECT r.month, s.title, s.artist, s.url, s.is_bonus
 		  FROM submissions s JOIN rounds r ON r.id = s.round_id
 		 WHERE s.player_id = ? AND r.phase = 'closed'
-		 ORDER BY r.month DESC`, playerID)
+		 ORDER BY r.month DESC, s.is_bonus`, playerID)
 	return p, err
 }

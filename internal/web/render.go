@@ -28,6 +28,8 @@ var viewFuncs = template.FuncMap{
 	// chars is the length of s as a title strip shows it (uppercased), which its
 	// CSS turns into a font size that fits.
 	"chars": func(s string) int { return utf8.RuneCountInString(strings.ToUpper(s)) },
+	"medal": medal,
+	"month": monthName,
 }
 
 // parseViews builds one template set per page (layout + page), so each page can

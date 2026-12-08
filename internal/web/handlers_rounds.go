@@ -126,9 +126,26 @@ func (s *Server) requirePlayer(w http.ResponseWriter, r *http.Request) (*domain.
 	return p, true
 }
 
-// songForm is the submission form's fields: the viewer's saved song, or what
-// they just posted if it was rejected.
-type songForm struct{ Artist, Title, URL, Note string }
+// songForm is the submission form's fields: what the viewer just posted, if it
+// was rejected.
+type songForm struct {
+	Artist, Title, URL, Note string
+	Bonus                    bool // it is their bonus track
+}
+
+func postedSong(r *http.Request) songForm {
+	return songForm{
+		Artist: r.FormValue("artist"), Title: r.FormValue("title"), URL: r.FormValue("url"), Note: r.FormValue("note"),
+		Bonus: r.FormValue("bonus") != "",
+	}
+}
+
+// songStep is the second step of submitting: choosing a link for the song.
+type songStep struct {
+	Round   domain.Round
+	Form    songForm
+	Matches []linkresolver.Match
+}
 
 // statusView is the polled "who has submitted / voted" checklist.
 type statusView struct {
@@ -155,6 +172,8 @@ type roundPage struct {
 	Panel     string              // see the constants above
 	Status    *statusView         // submit, vote, final
 	Form      songForm            // submit
+	Song      domain.Submission   // submit: the viewer's, once they have
+	Bonus     *domain.Submission  // submit: the viewer's for the season, once they have played it
 	Songs     []domain.Submission // vote
 	Players   []domain.Player     // vote: who can be guessed
 	Guesses   url.Values          // vote: those made so far
@@ -212,13 +231,25 @@ func (s *Server) fillRound(ctx context.Context, view *roundPage) (err error) {
 	player := playerFrom(ctx)
 	view.Panel = panelFor(view, player, songs)
 	if view.Stage == stageSubmit && view.Panel == panelDone {
-		song, err := s.submissions.ByPlayer(ctx, view.ClubID, view.ID, player.ID)
-		if err != nil {
-			return err
-		}
-		view.Form = songForm{Artist: song.Artist, Title: song.Title}
+		return s.fillSongs(ctx, view, player.ID)
 	}
 	return nil
+}
+
+// fillSongs loads the songs the viewer has submitted.
+func (s *Server) fillSongs(ctx context.Context, view *roundPage, playerID int64) (err error) {
+	if !view.Form.Bonus {
+		view.Form = songForm{} // a second go at their main song mustn't turn into their bonus track
+	}
+	if view.Song, err = s.submissions.ByPlayer(ctx, view.ClubID, view.ID, playerID); err != nil {
+		return err
+	}
+	bonus, err := s.submissions.Bonus(ctx, view.ClubID, view.ID, playerID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	view.Bonus = &bonus
+	return err
 }
 
 // fillBallot loads the songs to vote for and the players to guess.
@@ -282,39 +313,16 @@ func (s *Server) handleRoundStatus(w http.ResponseWriter, r *http.Request, round
 }
 
 func (s *Server) handleSubmissionSearch(w http.ResponseWriter, r *http.Request, round domain.Round) {
-	ctx := r.Context()
-	club := clubFrom(ctx)
-	artist := r.FormValue("artist")
-	title := r.FormValue("title")
-	note := r.FormValue("note")
-
-	matches, err := s.roundSvc.SuggestLinks(ctx, artist, title)
-	if err != nil {
+	step := songStep{Round: round, Form: postedSong(r)}
+	var err error
+	if step.Matches, err = s.roundSvc.SuggestLinks(r.Context(), step.Form.Artist, step.Form.Title); err != nil {
 		slog.Error("provider search failed", "error", err)
 	}
-
-	data := struct {
-		ClubSlug string
-		Round    domain.Round
-		Artist   string
-		Title    string
-		Note     string
-		Matches  []linkresolver.Match
-	}{ClubSlug: club.Slug, Round: round, Artist: artist, Title: title, Note: note, Matches: matches}
-
-	s.renderFragment(w, r, http.StatusOK, "submission-candidates", page{Data: data})
+	s.renderFragment(w, r, http.StatusOK, "submission-candidates", page{Data: step})
 }
 
 func (s *Server) handleSubmissionManualURL(w http.ResponseWriter, r *http.Request, round domain.Round) {
-	data := struct {
-		ClubSlug string
-		Round    domain.Round
-		Artist   string
-		Title    string
-		Note     string
-	}{ClubSlug: clubFrom(r.Context()).Slug, Round: round, Artist: r.FormValue("artist"), Title: r.FormValue("title"), Note: r.FormValue("note")}
-
-	s.renderFragment(w, r, http.StatusOK, "submission-manual-url", page{Data: data})
+	s.renderFragment(w, r, http.StatusOK, "submission-manual-url", page{Data: songStep{Round: round, Form: postedSong(r)}})
 }
 
 // handleSubmission saves the current player's song for the round.
@@ -327,13 +335,8 @@ func (s *Server) handleSubmission(w http.ResponseWriter, r *http.Request, round 
 
 	// A confirmed suggestion arrives as candidate_index plus that candidate's
 	// match_<i>_* fields; a pasted link arrives as url.
-	song := rounds.Song{
-		Artist:     r.FormValue("artist"),
-		Title:      r.FormValue("title"),
-		URL:        r.FormValue("url"),
-		Note:       r.FormValue("note"),
-		LinkSource: "manual",
-	}
+	form := postedSong(r)
+	song := rounds.Song{Artist: form.Artist, Title: form.Title, URL: form.URL, Note: form.Note, IsBonus: form.Bonus, LinkSource: "manual"}
 	if r.FormValue("link_source") == "matched" {
 		prefix := "match_" + r.FormValue("candidate_index") + "_"
 		song.LinkSource = "matched"
@@ -350,7 +353,7 @@ func (s *Server) handleSubmission(w http.ResponseWriter, r *http.Request, round 
 
 	_, err := s.roundSvc.SubmitSong(ctx, round.ClubID, round.ID, player.ID, song)
 	s.finish(w, r, err, "/rounds/"+round.Month, submitRefusals, func(status int, msg string) {
-		s.renderRoundForm(w, r, status, round, msg, songForm{Artist: song.Artist, Title: song.Title, URL: song.URL, Note: song.Note})
+		s.renderRoundForm(w, r, status, round, msg, songForm{Artist: song.Artist, Title: song.Title, URL: song.URL, Note: song.Note, Bonus: song.IsBonus})
 	})
 }
 

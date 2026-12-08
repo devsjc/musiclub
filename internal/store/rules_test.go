@@ -182,3 +182,60 @@ func TestAdvanceShufflesAndStops(t *testing.T) {
 	require.ErrorIs(t, e.rounds.ForceAdvance(ctx, e.other.ID, e.round.ID, late), ErrNotFound)
 	require.ErrorIs(t, e.rounds.Publish(ctx, e.other.ID, e.round.ID, time.Now()), ErrNotFound)
 }
+
+func TestBonusTrackRules(t *testing.T) {
+	e := newSubs(t)
+	ctx := context.Background()
+	ballots, pat := NewBallots(e.rounds.db), e.player(t, e.club, "pat")
+	submit := func(p domain.Player, key string, bonus bool) (domain.Submission, error) {
+		s := song(key)
+		s.IsBonus = bonus
+		return e.subs.Create(ctx, e.club.ID, e.round.ID, p.ID, s, t0)
+	}
+	var subs []domain.Submission
+	for _, p := range []domain.Player{e.sam, e.kit, pat} {
+		s, err := submit(p, p.Name, false)
+		require.NoError(t, err)
+		subs = append(subs, s)
+	}
+	for _, p := range []domain.Player{e.sam, e.kit} {
+		s, err := submit(p, p.Name+" bonus", true)
+		require.NoError(t, err)
+		subs = append(subs, s)
+	}
+	_, err := submit(e.sam, "again", true)
+	require.ErrorIs(t, err, ErrBonusUsed)
+	_, err = submit(e.sam, "again", false)
+	require.ErrorIs(t, err, ErrAlreadySubmitted)
+	main, err := e.subs.ByPlayer(ctx, e.club.ID, e.round.ID, e.sam.ID)
+	require.NoError(t, err)
+	require.False(t, main.IsBonus)
+
+	// Each player can be guessed once for each kind of song.
+	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, e.round.ID, t0))
+	b := domain.Ballot{
+		RoundID: e.round.ID, VoterID: pat.ID,
+		FavoriteSubmissionID: subs[0].ID, BestFitSubmissionID: subs[3].ID, Guesses: truth(pat.ID, subs...),
+	}
+	b.Guesses[subs[4].ID] = e.sam.ID // as well as their own bonus track
+	require.ErrorIs(t, ballots.Create(ctx, e.club.ID, b, t0), ErrInvalidBallot)
+	b.Guesses[subs[4].ID] = e.kit.ID
+	require.NoError(t, ballots.Create(ctx, e.club.ID, b, t0))
+
+	// Nor can it be used in a later round of the season.
+	require.NoError(t, e.rounds.ForceAdvance(ctx, e.club.ID, e.round.ID, t0))
+	require.NoError(t, e.rounds.Publish(ctx, e.club.ID, e.round.ID, t0))
+	next, err := e.rounds.Create(ctx, e.club.ID, "2026-04", t0, first)
+	require.NoError(t, err)
+	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, next.ID, next.PickerID, "Sun", t0))
+	e.round = next
+	_, err = submit(e.sam, "later", true)
+	require.ErrorIs(t, err, ErrBonusUsed)
+	_, err = submit(pat, "later", true)
+	require.NoError(t, err)
+
+	// Both songs' votes count.
+	var points, rounds int
+	require.NoError(t, e.rounds.db.QueryRow(`SELECT points, played FROM player_rounds WHERE player_id = ?`, e.sam.ID).Scan(&points, &rounds))
+	require.Equal(t, []int{2, 1}, []int{points, rounds})
+}
