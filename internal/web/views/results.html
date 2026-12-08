@@ -1,46 +1,44 @@
 {{define "content"}}
-<nav class="breadcrumbs">
-  <a href="/c/{{.Club.Slug}}">← Current round</a>
-</nav>
-
-<h1>Results: {{.Data.Round.Month}}</h1>
-{{if .Data.Round.Theme}}
-  <p><strong>Theme:</strong> {{.Data.Round.Theme}}</p>
-{{end}}
+{{template "crumbs" .}}
+<h1>“{{.Data.Round.Theme}}”</h1>
+<p class="picker" title="Picked this theme">{{.Data.Round.PickerName}}</p>
 
 <h2>Winners</h2>
-<div class="winners-list">
+<div class="winners">
   <h3>Best Song</h3>
-  {{if .Data.Summary.Winners.Favorite}}
-    <ul>
-    {{range .Data.Summary.Winners.Favorite}}
-      <li><strong>{{.Submission.Artist}} — {{.Submission.Title}}</strong> (submitted by {{.SubmitterName}}) — {{.Votes}} votes</li>
-    {{end}}
-    </ul>
+  {{range .Data.Summary.Winners.Favorite}}
+  <div class="tab best-song">
+    {{template "tab-row" .Submission.Title}}
+    {{template "tab-name" .SubmitterName}}
+    {{template "tab-row" .Submission.Artist}}
+  </div>
+  <p class="muted">{{.Votes}} vote{{if ne .Votes 1}}s{{end}}</p>
   {{else}}
-    <p class="muted">No votes cast.</p>
+  <p class="muted">No votes cast.</p>
   {{end}}
 
   <h3>Best Theme Fit</h3>
-  {{if .Data.Summary.Winners.BestFit}}
-    <ul>
-    {{range .Data.Summary.Winners.BestFit}}
-      <li><strong>{{.Submission.Artist}} — {{.Submission.Title}}</strong> (submitted by {{.SubmitterName}}) — {{.Votes}} votes</li>
-    {{end}}
-    </ul>
+  {{range .Data.Summary.Winners.BestFit}}
+  <div class="tab best-theme">
+    {{template "tab-row" .Submission.Title}}
+    {{template "tab-name" .SubmitterName}}
+    {{template "tab-row" .Submission.Artist}}
+  </div>
+  <p class="muted">{{.Votes}} vote{{if ne .Votes 1}}s{{end}}</p>
   {{else}}
-    <p class="muted">No votes cast.</p>
+  <p class="muted">No votes cast.</p>
   {{end}}
 
   <h3>Overall</h3>
-  {{if .Data.Summary.Winners.Overall}}
-    <ul>
-    {{range .Data.Summary.Winners.Overall}}
-      <li><strong>{{.Submission.Artist}} — {{.Submission.Title}}</strong> (submitted by {{.SubmitterName}}) — {{.Votes}} votes</li>
-    {{end}}
-    </ul>
+  {{range .Data.Summary.Winners.Overall}}
+  <div class="tab best-both">
+    {{template "tab-row" .Submission.Title}}
+    {{template "tab-name" .SubmitterName}}
+    {{template "tab-row" .Submission.Artist}}
+  </div>
+  <p class="muted">{{.Votes}} vote{{if ne .Votes 1}}s{{end}}</p>
   {{else}}
-    <p class="muted">No votes cast.</p>
+  <p class="muted">No votes cast.</p>
   {{end}}
 </div>
 
@@ -103,7 +101,7 @@
 <h2>Guessing Stats</h2>
 <p>Overall correct guesses: <strong>{{printf "%.1f" .Data.Summary.GuessStats.OverallCorrectPct}}%</strong></p>
 
-<div class="guesses-layout" style="display: flex; gap: 2rem;">
+<div class="guesses-layout">
   <div>
     <h3>Easiest to Guess</h3>
     <table>
@@ -133,4 +131,5 @@
 </div>
 
 <p><a href="/c/{{.Club.Slug}}/stats?season={{.Data.Round.Season}}">View Season {{.Data.Round.Season}} Stats &rarr;</a></p>
+<p><a href="/c/{{.Club.Slug}}">← Current round</a></p>
 {{end}}

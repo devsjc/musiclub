@@ -44,8 +44,11 @@ func TestVotingPageRenders(t *testing.T) {
 
 	body := e.do("GET", page, &sam, c, nil).Body.String()
 
+	require.Contains(t, body, `href="/c/friends/stats?season=1">Season 1</a>`)
+
 	// Songs are shown with Listen link
-	require.Contains(t, body, "Queen — Song 1")
+	require.Contains(t, body, `<span class="fit" style="--chars: 6">Song 1</span>`)
+	require.Contains(t, body, `<span class="fit" style="--chars: 5">Queen</span>`)
 	require.Contains(t, body, "Beatles — Song 2")
 	require.Contains(t, body, "Bowie — Song 3")
 	require.Contains(t, body, `rel="noopener noreferrer nofollow"`)
@@ -60,8 +63,8 @@ func TestVotingPageRenders(t *testing.T) {
 	require.NotContains(t, body, fmt.Sprintf(`<option value="%d">Queen — Song 1</option>`, subs[0].ID))
 	require.Contains(t, body, fmt.Sprintf(`<option value="%d">Beatles — Song 2</option>`, subs[1].ID))
 
-	// Who has voted checklist
-	require.Contains(t, body, "Who has voted")
+	// Who has voted is only shown once they have
+	require.NotContains(t, body, "Who has voted")
 }
 
 func TestBallotGuessesHTMXFragment(t *testing.T) {
@@ -110,6 +113,7 @@ func TestBallotSubmissionFlow(t *testing.T) {
 	body := e.do("GET", page, &sam, c, nil).Body.String()
 	require.Contains(t, body, "You have cast your ballot.")
 	require.NotContains(t, body, "Submit ballot")
+	require.NotContains(t, body, "carousel\"", "the checklist replaces the songs")
 
 	// Checklist ticks Sam
 	require.Contains(t, body, "✓ sam")

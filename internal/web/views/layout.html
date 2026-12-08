@@ -5,16 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · Music Club</title>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/jukebox.css">
 <script src="/static/htmx.min.js"></script>
+<script src="/static/carousel.js" defer></script>
+<script src="/static/player.js" defer></script>
 </head>
 <body>
 <header>
-  {{if .Club}}<a class="brand" href="/c/{{.Club.Slug}}">{{.Club.Name}}</a>
-  <span>
-    {{if .Player}}{{.Player.Name}}{{if .Player.IsAdmin}} · <a href="/c/{{.Club.Slug}}/admin">Admin</a>{{end}} · <a href="/c/{{.Club.Slug}}/whoami">Not you?</a>
-    {{else}}<a href="/c/{{.Club.Slug}}/whoami">Who are you?</a>{{end}}
-  </span>
-  {{else}}<span class="brand">Music Club</span>{{end}}
+  {{if .Club}}
+  {{if and .Player .Player.IsAdmin}}<a class="brand" href="/c/{{.Club.Slug}}/admin">{{.Club.Name}}</a>{{else}}<span class="brand">{{.Club.Name}}</span>{{end}}
+  <span class="star" aria-hidden="true"></span>
+  {{if .Player}}<a class="who" href="/c/{{.Club.Slug}}/whoami" title="Not you?">{{.Player.Name}}</a>
+  {{else}}<a class="who" href="/c/{{.Club.Slug}}/whoami">Who are you?</a>{{end}}
+  {{end}}
+  <span class="site">musiclub</span>
 </header>
 <main>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}

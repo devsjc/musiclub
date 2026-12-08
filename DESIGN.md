@@ -170,6 +170,10 @@ musiclub/
 │   └── scheduler/             # ticker that advances every club's rounds
 ├── static/
 │   ├── htmx.min.js
+│   ├── carousel.js
+│   ├── player.js
+│   ├── jukebox.css
+│   ├── sriracha.woff2
 │   └── style.css
 ├── Dockerfile
 ├── Makefile
@@ -366,13 +370,15 @@ Club creation is deliberately **not** a web route for now: use the CLI (`musiclu
 
 ### 8.2 Round Page by Phase
 
+The round and results pages open with a trail of season (linking to its stats), round and phase, then the theme as its heading with the picker's name under it.
+
 | Phase | Shows |
 |---|---|
 | `theme_pending` | "Waiting on **Sam** to pick a theme." The picker sees the theme form. |
 | `submitting` | Theme, deadline countdown, two-step submission form (artist + title, then pick a suggested match or paste a URL; §5.5), "who has submitted" checklist (names only, never songs). |
-| `voting` | Anonymised, shuffled song list, each with a Listen button (primary link) ; the ballot form; "who has voted" checklist. |
+| `voting` | Anonymised, shuffled songs as jukebox title strips (`jukebox.css`; the centre box, for the submitter's name, stays empty) in a carousel, with keys for the current one: a link key (its primary link) and, once its audio is downloaded, a Play key. Above them is the song last played, which also plays and pauses it. It swipes and snaps in CSS alone; `carousel.js` adds arrows and a star per song. Then the ballot form, collapsed in a `<details>` until opened; once they have voted, the "who has voted" checklist instead. |
 | `review` | Players: "Voting is closed. Results are coming soon." Admin: link to the review page. |
-| `closed` | Full reveal: who chose what, tallies, **featured quotes** for the winning songs, points breakdown, monthly stats. |
+| `closed` | Full reveal: the winners as title strips, who chose what, tallies, **featured quotes** for the winning songs, points breakdown, monthly stats. |
 
 ### 8.3 HTMX Usage (keep it modest)
 
@@ -380,6 +386,7 @@ Club creation is deliberately **not** a web route for now: use the CLI (`musiclu
 - **Ballot form:** a single page with three sections: favourite, best fit, guesses. `hx-post` on submit; validation errors come back as a fragment ("favourite and best fit must be different songs").
 - **Guess assignment:** each song has a `<select>` of players. On change, `hx-post` to a small endpoint that re-renders the set of selects with already-chosen players disabled in the others, so the full-assignment rule is enforced as you fill it in. The server re-validates on submit regardless.
 - **Duplicate-song handling in the ballot:** duplicates appear as separate entries (§13), shuffled like any other.
+- **Player:** not HTMX, since Safari only plays sound started directly by a tap. `player.js` makes each Play button play or pause its song in one hidden audio element. Without JS the buttons are links to the audio.
 - **Status checklists:** `hx-get` with `hx-trigger="every 30s"` on the "who has submitted/voted" fragment. This is the only polling.
 - **Admin quote picker:** on the review page, each winning song shows all comments for that category as a list; clicking "feature" does an `hx-post` that moves the comment (editable text) into the featured list.
 - **Stats:** tabs via `hx-get` + `hx-target="#stats-body"`.

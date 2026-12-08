@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .Data}}
-<h1>{{.Month}}</h1>
+{{template "crumbs" $}}
 {{if eq .Stage "theme"}}
   {{if .ViewerIsPicker}}
   <p>You're picking the theme this month.</p>
@@ -14,8 +14,8 @@
   </form>
   {{end}}
 {{else}}
-  <h2>{{.Theme}}</h2>
-  <p class="muted">{{if .IsFinal}}The final of season {{.Season}}.{{else}}Picked by {{.PickerName}}.{{end}}</p>
+  <h1>“{{.Theme}}”</h1>
+  {{if not .IsFinal}}<p class="picker" title="Picked this theme">{{.PickerName}}</p>{{end}}
 
   {{if eq .Stage "submit"}}
     {{if .Open}}<p>Submissions open until {{.Due}} <span class="countdown">({{.Left}})</span>.</p>{{else}}<p>Submissions closed at {{.Due}}.</p>{{end}}
@@ -55,25 +55,40 @@
 
   {{else if eq .Stage "final"}}
     {{if .Open}}<p>Voting open until {{.Due}} <span class="countdown">({{.Left}})</span>.</p>{{else}}<p>Voting closed at {{.Due}}.</p>{{end}}
+    {{if eq .Panel "done"}}
+    <p>You have cast your vote.</p>
+    {{template "status_fragment" .Status}}
+    {{else}}
     <p>These songs were the favourites of their rounds. Which is the song of the season?</p>
-    <ul class="plain">
-      {{range .Finalists}}
-      <li>
-        <strong>{{.Artist}} — {{.Title}}</strong>
-        <span class="muted">({{.SubmitterName}}, for {{.Theme}})</span>
-        <br><a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
-        {{if index $.Data.Audio .SubmissionID}}<audio controls preload="none" src="/c/{{$.Club.Slug}}/rounds/{{$.Data.Month}}/songs/{{.SubmissionID}}/audio"></audio>{{end}}
-      </li>
-      {{else}}
-      <li class="muted">No song won a round this season, so there is nothing to vote on.</li>
-      {{end}}
-    </ul>
+    {{if not .Finalists}}
+    <p class="muted">No song won a round this season, so there is nothing to vote on.</p>
+    {{else}}
+    <button type="button" class="deck" hidden><span class="reels"></span><span class="title"></span></button>
+    <div class="songs">
+      <ul class="carousel" role="list" aria-label="Songs" tabindex="0">
+        {{range .Finalists}}
+        <li>
+          {{/* Every finalist was the best song of its round. */}}
+          <div class="tab best-song">
+            {{template "tab-row" .Title}}
+            {{template "tab-name" .SubmitterName}}
+            {{template "tab-row" .Artist}}
+          </div>
+          <p class="muted">For {{.Theme}}</p>
+          <div class="actions">
+            {{if index $.Data.Audio .SubmissionID}}<a class="key play" aria-label="Play" title="Play" data-song="{{.Artist}} — {{.Title}}" href="/c/{{$.Club.Slug}}/rounds/{{$.Data.Month}}/songs/{{.SubmissionID}}/audio"></a>{{else}}<span class="key play" aria-disabled="true" title="Not downloaded yet"></span>{{end}}
+            <a class="key link" aria-label="Open link" title="Open link" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow"></a>
+          </div>
+        </li>
+        {{end}}
+      </ul>
+    </div>
+    {{end}}
     {{if eq .Panel "signin"}}
     <p><a href="/c/{{$.Club.Slug}}/whoami">Tell us who you are</a> to vote.</p>
-    {{else if eq .Panel "done"}}
-    <p>You have cast your vote.</p>
     {{else if eq .Panel "form"}}
-    <h2>Your vote</h2>
+    <details{{if $.Error}} open{{end}}>
+      <summary><h2>Your vote</h2></summary>
     <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/ballot">
       <p>
         <label>Song of the season<br>
@@ -85,37 +100,51 @@
       </p>
       <button>Vote</button>
     </form>
+    </details>
     {{else if eq .Panel "all_own"}}
     <p class="muted">Every finalist is yours, so you can't vote. Congratulations!</p>
     {{else if eq .Panel "missed"}}
     <p class="muted">You didn't vote.</p>
     {{end}}
-    {{template "status_fragment" .Status}}
+    {{end}}
 
   {{else if eq .Stage "vote"}}
     {{if .Open}}<p>Voting open until {{.Due}} <span class="countdown">({{.Left}})</span>.</p>{{else}}<p>Voting closed at {{.Due}}.</p>{{end}}
 
-    <h2>Songs</h2>
+    {{if eq .Panel "done"}}
+    <p>You have cast your ballot.</p>
+    {{template "status_fragment" .Status}}
+    {{else}}
     {{if not .Songs}}
     <p class="muted">Nobody submitted a song this round, so there is nothing to vote on.</p>
     {{else}}
-    <ul class="plain">
-      {{range .Songs}}
-      <li>
-        <strong>{{.Artist}} — {{.Title}}</strong>
-        {{if .Note}}<br><span class="muted">"{{.Note}}"</span>{{end}}
-        <br><a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
-        {{if index $.Data.Audio .ID}}<audio controls preload="none" src="/c/{{$.Club.Slug}}/rounds/{{$.Data.Month}}/songs/{{.ID}}/audio"></audio>{{end}}
-      </li>
-      {{end}}
-    </ul>
+    <button type="button" class="deck" hidden><span class="reels"></span><span class="title"></span></button>
+    <div class="songs">
+      <ul class="carousel" role="list" aria-label="Songs" tabindex="0">
+        {{range .Songs}}
+        <li>
+          <div class="tab">
+            {{template "tab-row" .Title}}
+            {{template "tab-name" ""}}
+            {{template "tab-row" .Artist}}
+          </div>
+          {{if .Note}}<p class="muted">"{{.Note}}"</p>{{end}}
+          <div class="actions">
+            {{if index $.Data.Audio .ID}}<a class="key play" aria-label="Play" title="Play" data-song="{{.Artist}} — {{.Title}}" href="/c/{{$.Club.Slug}}/rounds/{{$.Data.Month}}/songs/{{.ID}}/audio"></a>{{else}}<span class="key play" aria-disabled="true" title="Not downloaded yet"></span>{{end}}
+            <a class="key link" aria-label="Open link" title="Open link" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow"></a>
+          </div>
+        </li>
+        {{end}}
+      </ul>
+    </div>
     {{end}}
 
     {{if eq .Panel "signin"}}
     <p><a href="/c/{{$.Club.Slug}}/whoami">Tell us who you are</a> to vote.</p>
     {{else if .Panel}}
-    <h2>Your ballot</h2>
       {{if eq .Panel "form"}}
+      <details{{if $.Error}} open{{end}}>
+      <summary><h2>Your ballot</h2></summary>
       <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/ballot">
         <fieldset>
           <legend>Awards</legend>
@@ -143,13 +172,13 @@
 
         <button>Submit ballot</button>
       </form>
-      {{else if eq .Panel "done"}}
-      <p>You have cast your ballot.</p>
+      </details>
       {{else}}
+      <h2>Your ballot</h2>
       <p class="muted">You didn't vote.</p>
       {{end}}
     {{end}}
-    {{template "status_fragment" .Status}}
+    {{end}}
 
   {{else if eq .Stage "review"}}
     <p>Voting is closed. Results are coming soon.</p>

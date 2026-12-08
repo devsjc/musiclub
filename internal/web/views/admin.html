@@ -32,8 +32,11 @@
     <td>{{.Submitter}}</td>
     <td>
       {{if ne $.Data.Round.Phase "review"}}
-      <form class="inline" method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{$.Data.Round.Month}}/submissions/{{.ID}}/delete" onsubmit="return confirm('Delete this submission?');">
+      <button type="button" popovertarget="delete-{{.ID}}">Delete</button>
+      <form id="delete-{{.ID}}" popover method="post" action="/c/{{$.Club.Slug}}/admin/rounds/{{$.Data.Round.Month}}/submissions/{{.ID}}/delete">
+        <p>Delete {{.Submitter}}'s song?</p>
         <button>Delete</button>
+        <button type="button" popovertarget="delete-{{.ID}}" popovertargetaction="hide">Cancel</button>
       </form>
       {{end}}
     </td>

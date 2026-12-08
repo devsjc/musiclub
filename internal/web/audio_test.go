@@ -25,8 +25,8 @@ func TestAudioOnTheVotingPage(t *testing.T) {
 	}
 
 	body := e.do("GET", "/c/friends/rounds/2026-03", &sam, c, nil).Body.String()
-	require.Equal(t, 1, strings.Count(body, "<audio"), "only the song with audio")
-	require.Contains(t, body, `src="`+path("friends", 0)+`"`)
+	require.Equal(t, 1, strings.Count(body, `<a class="key play"`), "only the song with audio")
+	require.Contains(t, body, `href="`+path("friends", 0)+`"`)
 	require.Contains(t, body, "</html>", "rendered fully")
 
 	rec := e.do("GET", path("friends", 0), &sam, c, nil)

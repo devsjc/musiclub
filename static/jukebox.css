@@ -1,0 +1,208 @@
+/* Jukebox title strips, for the carousel and the results' winners: title, a centre box for
+   the submitter's name, and artist. Add best-theme, best-song or best-both (both,
+   so the overall winner) to .tab for a winner's. All drawn in CSS; no fonts or images. */
+
+.songs, .winners {
+  /* From the palette in style.css */
+  --ink: oklch(from var(--blue) .3 .03 h);
+  --stripe: var(--red);
+  --stripe-blue: var(--blue);
+  --badge-ink: var(--white);
+  /* Monospace only, so text width is just its length in characters (see .fit).
+     serif-monospace is Android's typewriter face (Cutive Mono). */
+  --type: "Courier New", Courier, serif-monospace, monospace;
+  --type-old: Courier, "Courier New", serif-monospace, monospace;
+  --type-sans: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --radius: 8px/6px;
+  --fs: clamp(18px, 4.5vw, 24px);
+  /* Three 1.5em rows, 4px of stripe margin, 8px of padding */
+  --tab-h: calc(var(--fs) * 4.5 + 12px);
+  --recessed: 0 1px 3px rgb(0 0 0 / .3);
+}
+
+/* Paper wear, layered over any markings so they fade and stain too */
+.tab {
+  --stain-x: 20%;
+  --stain-y: 40%;
+  --stain-r: 35%;
+  --fade-angle: 70deg;
+  --brown: oklch(from var(--paper) calc(l - .15) calc(c + .05) calc(h - 15));
+  --paper-wear:
+    /* sun-bleached band */
+    linear-gradient(var(--fade-angle), #0000 30%, rgb(255 255 255 / .22) 45% 55%, #0000 70%),
+    /* stain */
+    radial-gradient(circle at var(--stain-x) var(--stain-y),
+      oklch(from var(--brown) l c h / .35), oklch(from var(--brown) l c h / .15) calc(var(--stain-r) * .4), #0000 var(--stain-r)),
+    /* browned edges */
+    radial-gradient(75% 90% at 50% 50%, #0000 60%, oklch(from var(--brown) l c h / .45)),
+    /* fibre grain */
+    repeating-linear-gradient(87deg, #0000 0 3px, rgb(0 0 0 / .03) 3px 4px),
+    repeating-linear-gradient(-3deg, #0000 0 5px, rgb(0 0 0 / .025) 5px 6px);
+}
+
+/* A tab's background is a fixed stack of layers, drawn under the text rows and the inner shadow:
+     paper wear > --markings > bottom line > --ground
+   Variants restyle a tab by replacing --markings and --ground, or just by changing --line. */
+.tab {
+  --line: var(--stripe);
+  --line-faded: oklch(from var(--line) calc(l + 0.15) calc(c * 0.6) h); /* lighter, less saturated */
+  --line-w: 2px; /* centre box outline */
+  --rule-w: 7px; /* centre and bottom lines */
+  --box-w: 80%;
+  --box-h: 1.5em;
+  --box-inside: #0000;
+  --mid: calc(var(--tab-h) / 2);
+  --ground: var(--paper);
+  /* Building blocks: a solid --line image, and stops for a box's two opposite edges */
+  --line-fill: linear-gradient(var(--line), var(--line));
+  --edges: var(--line) var(--line-w), var(--box-inside) 0 calc(100% - var(--line-w)), var(--line) 0;
+  --markings:
+    /* centre box: top and bottom edges, then left and right */
+    linear-gradient(to bottom, var(--edges)) 50% 50% / var(--box-w) var(--box-h),
+    linear-gradient(to right, var(--edges)) 50% 50% / var(--box-w) var(--box-h),
+    /* centre line, either side of the box so the paper shows through it */
+    var(--line-fill) 0 50% / calc((100% - var(--box-w)) / 2) var(--rule-w),
+    var(--line-fill) 100% 50% / calc((100% - var(--box-w)) / 2) var(--rule-w);
+  --weight: 700;
+
+  position: relative;
+  flex: none;
+  height: var(--tab-h);
+  display: grid;
+  align-content: center;
+  margin: 0;
+  padding: 4px 0; /* no inline padding, so % widths match the background's */
+  border: 0;
+  border-radius: var(--radius);
+  box-shadow: var(--recessed);
+  background:
+    var(--paper-wear),
+    var(--markings),
+    var(--line-fill) 0 100% / 100% var(--rule-w),
+    var(--ground);
+  background-repeat: no-repeat;
+  color: var(--ink);
+  font: var(--weight) var(--fs)/1.5 var(--type);
+  font-synthesis-weight: none; /* faked bold can widen glyphs and break .fit */
+  text-align: center;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+/* Vary the wear from tab to tab. Cycles of 2, 3 and 5 so the combination rarely repeats. */
+.carousel > li:nth-child(2n) .tab { --stain-x: 85%; }
+.carousel > li:nth-child(3n) .tab { --stain-y: 15%; --fade-angle: 200deg; }
+.carousel > li:nth-child(3n+1) .tab { --stain-y: 75%; }
+.carousel > li:nth-child(5n+2) .tab { --stain-r: 0%; }
+.carousel > li:nth-child(5n+4) .tab { --stain-r: 55%; --fade-angle: 110deg; }
+/* Vary the typeface too, on a cycle of 7 so it doesn't track the wear */
+.carousel > li:nth-child(7n+2) .tab, .carousel > li:nth-child(7n) .tab { --type: var(--type-sans); --weight: 600; }
+.carousel > li:nth-child(7n+3) .tab { --weight: 400; }
+.carousel > li:nth-child(7n+5) .tab { --type: var(--type-old); --weight: 400; }
+.carousel > li:nth-child(7n+6) .tab { --type: var(--type-sans); --weight: 400; }
+
+.tab .row {
+  container-type: inline-size;
+  display: grid;
+  align-items: center;
+  height: 1.5em;
+  padding: 0 6px;
+  overflow: hidden;
+}
+/* Shrink text to fit its row: --chars characters, each --char-w em wide (0.6 for monospace, plus slack) */
+.tab .fit {
+  --char-w: 0.62;
+  font-size: max(10px, min(var(--fs), 100cqi / max(var(--chars, 0), 1) / var(--char-w)));
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis; /* if it would have to be too small to read */
+}
+/* Keep the name inside the centre box */
+.tab .player {
+  margin: 2px calc((100% - var(--box-w)) / 2);
+  text-shadow: random(.02em, .06em) 0 0 rgb(0 0 0 / .35); /* a slight smudge */
+  transform: rotate(random(-2deg, 2deg));
+}
+
+/* Tab variants. ::before and ::after decorate the left and right of the centre box. */
+.tab::before, .tab::after { position: absolute; top: 50%; translate: 0 -50%; }
+
+/* Best song: faded box with an arrow overlapping each end */
+.tab.best-song {
+  --arrow-w: calc(var(--fs) * 1.8); /* sized for the label, not the box */
+  --arrow-h: calc(var(--fs) * 0.9);
+  --tip: 6px;
+  --shaft: calc(var(--arrow-w) - var(--tip));
+  /* Each tip is an upper and a lower half-triangle, filled corner to corner */
+  --tip-top: calc(var(--mid) - var(--arrow-h) / 2);
+  --tip-size: var(--tip) calc(var(--arrow-h) / 2);
+  --tip-fill: var(--line) 50%, #0000 calc(50% + 1px);
+  --markings:
+    /* left arrow: shaft, then the tip's upper and lower halves */
+    var(--line-fill) 0 50% / var(--shaft) var(--arrow-h),
+    linear-gradient(to top right, var(--tip-fill)) left var(--shaft) top var(--tip-top) / var(--tip-size),
+    linear-gradient(to bottom right, var(--tip-fill)) left var(--shaft) top var(--mid) / var(--tip-size),
+    /* right arrow, mirrored */
+    var(--line-fill) 100% 50% / var(--shaft) var(--arrow-h),
+    linear-gradient(to top left, var(--tip-fill)) right var(--shaft) top var(--tip-top) / var(--tip-size),
+    linear-gradient(to bottom left, var(--tip-fill)) right var(--shaft) top var(--mid) / var(--tip-size),
+    /* box */
+    linear-gradient(var(--line-faded), var(--line-faded)) 50% 50% / var(--box-w) var(--box-h);
+}
+/* Labels, centred on the arrows' shafts */
+.best-song::before, .best-song::after {
+  width: var(--arrow-w);
+  text-align: center;
+  color: var(--badge-ink);
+  font: 700 calc(var(--fs) * 0.5)/1 system-ui, sans-serif;
+  letter-spacing: -.05em;
+}
+.best-song::before {
+  content: "BEST";
+  left: 0;
+  padding-right: var(--tip);
+}
+.best-song::after {
+  content: "SONG";
+  right: 0;
+  padding-left: var(--tip);
+}
+/* Keep the name clear of the arrows */
+.best-song .player { padding-inline: max(6px, var(--arrow-w) - (100% - var(--box-w)) / 2 + 4px); }
+
+/* Best song and theme: faded paper, with the centre box stretched into a paper-filled hexagon.
+   Each tapered end is two quarter-boxes, split corner to corner by a stroke with paper on the inside. */
+.tab.best-both {
+  --hex-inset: 8px;                  /* tab edge to hexagon tip */
+  --taper: calc(var(--fs) * 0.8);    /* length of each tapered end (not em: the stars use it at a smaller size) */
+  --box-w: calc(100% - 2 * (var(--hex-inset) + var(--taper))); /* flat part; also places the stars and name */
+  --box-inside: var(--paper);
+  --ground: var(--line-faded);
+  --quarter-top: calc(var(--mid) - var(--box-h) / 2);
+  --quarter: var(--taper) calc(var(--box-h) / 2);
+  --stroke-in: #0000 calc(50% - var(--line-w) / 2), var(--line) 0 calc(50% + var(--line-w) / 2), var(--box-inside) 0;
+  --stroke-out: var(--box-inside) calc(50% - var(--line-w) / 2), var(--line) 0 calc(50% + var(--line-w) / 2), #0000 0;
+  --markings:
+    /* flat part: top and bottom edges */
+    linear-gradient(to bottom, var(--edges)) 50% 50% / var(--box-w) var(--box-h),
+    /* tapered ends: upper-left, lower-left, upper-right, lower-right */
+    linear-gradient(to bottom right, var(--stroke-in)) left var(--hex-inset) top var(--quarter-top) / var(--quarter),
+    linear-gradient(to top right, var(--stroke-in)) left var(--hex-inset) top var(--mid) / var(--quarter),
+    linear-gradient(to top right, var(--stroke-out)) right var(--hex-inset) top var(--quarter-top) / var(--quarter),
+    linear-gradient(to bottom right, var(--stroke-out)) right var(--hex-inset) top var(--mid) / var(--quarter),
+    /* centre line from each tab edge to the tip */
+    var(--line-fill) 0 50% / var(--hex-inset) var(--rule-w),
+    var(--line-fill) 100% 50% / var(--hex-inset) var(--rule-w);
+}
+
+/* Best theme: blue markings. It and best-both get a star at each end of the box. */
+.tab.best-theme { --line: var(--stripe-blue); }
+:is(.best-theme, .best-both)::before, :is(.best-theme, .best-both)::after {
+  content: "★";
+  color: var(--ink);
+  font: calc(var(--fs) * 0.8)/1 system-ui, sans-serif;
+}
+:is(.best-theme, .best-both)::before { left: calc((100% - var(--box-w)) / 2 + 4px); }
+:is(.best-theme, .best-both)::after { right: calc((100% - var(--box-w)) / 2 + 4px); }
+:is(.best-theme, .best-both) .player { padding-inline: calc(var(--fs) * 1.2); }
