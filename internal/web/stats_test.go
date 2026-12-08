@@ -76,6 +76,8 @@ func TestClubStatsPage(t *testing.T) {
 	body := rec.Body.String()
 
 	require.Contains(t, body, "Season 1 Stats")
+	require.Contains(t, body, `href="/c/friends/rounds/2026-03/results">Rain</a>`, "past rounds")
+	require.Contains(t, body, "Song 2 (kit)", "and who won them")
 	require.Contains(t, body, "Leaderboard")
 	require.Contains(t, body, "Honours")
 	require.Contains(t, body, "Guess Matrix")

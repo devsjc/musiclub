@@ -8,9 +8,8 @@
   {{range .Data.Seasons}}{{if eq .Number $.Data.Season.Number}}<strong>Season {{.Number}}</strong>{{else}}<a href="/c/{{$.Club.Slug}}/stats?season={{.Number}}">Season {{.Number}}</a>{{end}} · {{end}}
   {{if .Data.Season.Number}}<a href="/c/{{.Club.Slug}}/stats?season=all">All time</a>{{else}}<strong>All time</strong>{{end}}
 </p>
-{{with .Data.Season.FinalMonth}}<p><a href="/c/{{$.Club.Slug}}/rounds/{{.}}/results">Song of the season &rarr;</a></p>{{end}}
 
-{{if not .Data.ClubStats.History.Rounds}}
+{{if not .Data.ClubStats.Rounds}}
 <p class="muted">No rounds have been published yet{{if .Data.Season.Number}} this season{{end}}. Stats appear here once the first round closes.</p>
 {{else}}
 <h2>Leaderboard</h2>
@@ -81,6 +80,19 @@
   <thead><tr><th>Player</th><th>Bonus track</th><th class="num">Points</th></tr></thead>
   <tbody>
     {{range .Data.ClubStats.Bonuses}}<tr><td>{{.Name}}</td>{{if .Title}}<td>{{.Title}} <span class="muted">{{.Artist}}</span><br><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}/results">“{{.Theme}}”</a></td><td class="num"><strong>{{.Votes}}</strong></td>{{else}}<td class="muted">Not played yet</td><td></td>{{end}}</tr>
+    {{end}}
+  </tbody>
+</table>
+
+<h2>Rounds</h2>
+<table>
+  <thead><tr><th>Round</th><th>Best song</th></tr></thead>
+  <tbody>
+    {{range .Data.ClubStats.Rounds}}
+    <tr>
+      <td><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}/results">{{.Theme}}</a><br><span class="muted">{{.Month}}{{with .Picker}} · {{.}}{{end}}</span></td>
+      <td>{{.Winners}}</td>
+    </tr>
     {{end}}
   </tbody>
 </table>

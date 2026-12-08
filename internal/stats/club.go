@@ -11,22 +11,27 @@ import (
 const always = "9999-12"
 
 type Season struct {
-	ID         int64
-	Number     int
-	Closed     bool
-	FinalMonth string // month of its final, once that is published
+	ID     int64
+	Number int
+	Closed bool
 }
 
 // Seasons returns the club's seasons, newest (the open one) first.
 func (s *Store) Seasons(ctx context.Context, clubID int64) ([]Season, error) {
 	return db.Query(ctx, s.db, func(r *sql.Rows, v *Season) error {
-		return r.Scan(&v.ID, &v.Number, &v.Closed, &v.FinalMonth)
-	}, `SELECT n.id, n.number, n.closed_at IS NOT NULL, COALESCE(r.month, '')
-		  FROM seasons n LEFT JOIN rounds r ON r.season_id = n.id AND r.is_final AND r.phase = 'closed'
-		 WHERE n.club_id = ? ORDER BY n.number DESC`, clubID)
+		return r.Scan(&v.ID, &v.Number, &v.Closed)
+	}, `SELECT id, number, closed_at IS NOT NULL FROM seasons WHERE club_id = ? ORDER BY number DESC`, clubID)
+}
+
+// PastRound is a published round, to link to its results.
+type PastRound struct {
+	Month, Theme string
+	Picker       string // empty for a final
+	Winners      string // of best song, or of the season in a final
 }
 
 type ClubStats struct {
+	Rounds  []PastRound // newest first
 	History History
 	Matrix  map[int64]map[int64]Guesses // guesser ID -> submitter ID
 	Bonuses []BonusTrack
@@ -46,6 +51,21 @@ func (s *Store) ClubStats(ctx context.Context, clubID, seasonID int64) (ClubStat
 	var cs ClubStats
 	var err error
 	if cs.History, err = s.history(ctx, clubID, seasonID, always); err != nil {
+		return cs, err
+	}
+
+	cs.Rounds, err = db.Query(ctx, s.db, func(r *sql.Rows, v *PastRound) error {
+		return r.Scan(&v.Month, &v.Theme, &v.Picker, &v.Winners)
+	}, `SELECT r.month, r.theme, COALESCE(p.name, ''),
+		       COALESCE((SELECT group_concat(s.title || ' (' || q.name || ')', ', ' ORDER BY s.position, s.id)
+		                   FROM winners w
+		                   JOIN submissions s ON s.id = w.submission_id
+		                   JOIN players q     ON q.id = s.player_id
+		                  WHERE w.round_id = r.id AND w.category = iif(r.is_final, 'season', 'favorite')), '')
+		  FROM rounds r LEFT JOIN players p ON p.id = r.picker_id
+		 WHERE r.club_id = ?1 AND (?2 = 0 OR r.season_id = ?2) AND r.phase = 'closed'
+		 ORDER BY r.month DESC`, clubID, seasonID)
+	if err != nil {
 		return cs, err
 	}
 

@@ -355,7 +355,7 @@ Everything club-specific lives under `/c/{club}`. Full-page routes render comple
 | POST | `/c/{club}/rounds/{month}/ballot` | Save ballot + guesses, or the vote in a final |
 | GET | `/c/{club}/rounds/{month}/songs/{id}/audio` | A song's audio, during voting (§5.6) |
 | GET | `/c/{club}/rounds/{month}/results` | Results (`closed` only; 404/redirect otherwise) |
-| GET | `/c/{club}/stats` | Leaderboard and stats for the open season, `?season=N` or `?season=all` |
+| GET | `/c/{club}/stats` | Past rounds, leaderboard and stats for the open season, `?season=N` or `?season=all` |
 | GET | `/c/{club}/stats/players/{id}` | Per-player drill-down |
 | GET | `/c/{club}/admin` | Admin dashboard: players, current round |
 | POST | `/c/{club}/admin/players` | Add / deactivate players, toggle admin |
@@ -393,7 +393,7 @@ The round and results pages open with a trail of season (linking to its stats), 
 
 ### 8.4 Current Player and Admin Without Auth
 
-For now: `/c/{club}/whoami` shows a list of the club's players; choosing one stores their `player_id` in a signed cookie (one cookie per club, e.g. `mc_{slug}`). A middleware reads it and puts the `Player` on the context. Admin routes additionally require `player.is_admin`. Because the first admin can't be created through the web UI, `musiclub player add --club SLUG --name NAME [--admin]` bootstraps players from the CLI; the admin page refuses to retire or demote a club's last active admin. This is a convenience, not security. Anyone in the club can pick anyone. Strangers are kept out by the slug: `musiclub club add` generates a random one (128 bits, hex), so the club link doubles as its password, and no page lists the clubs. `musiclub club list` recovers a lost link and `musiclub club rotate` replaces a leaked one. It does give a clean seam: when real auth is added later, only this middleware changes.
+For now: `/c/{club}/whoami` explains how the club works (with an FAQ) and shows a list of the club's players (the club's home page sends anyone unknown there); choosing one stores their `player_id` in a signed cookie (one cookie per club, e.g. `mc_{slug}`). A middleware reads it and puts the `Player` on the context. Admin routes additionally require `player.is_admin`. Because the first admin can't be created through the web UI, `musiclub player add --club SLUG --name NAME [--admin]` bootstraps players from the CLI; the admin page refuses to retire or demote a club's last active admin. This is a convenience, not security. Anyone in the club can pick anyone. Strangers are kept out by the slug: `musiclub club add` generates a random one (128 bits, hex), so the club link doubles as its password, and no page lists the clubs. `musiclub club list` recovers a lost link and `musiclub club rotate` replaces a leaked one. It does give a clean seam: when real auth is added later, only this middleware changes.
 
 ## 9. Statistics
 

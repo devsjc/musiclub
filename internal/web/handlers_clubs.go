@@ -19,7 +19,11 @@ func (s *Server) currentRound(ctx context.Context) (*roundView, error) {
 }
 
 // handleClubHome is the club landing page: the current round, if there is one.
+// Newcomers go to the welcome page first.
 func (s *Server) handleClubHome(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requirePlayer(w, r); !ok {
+		return
+	}
 	current, err := s.currentRound(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)

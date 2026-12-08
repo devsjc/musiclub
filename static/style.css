@@ -194,3 +194,13 @@ ul.plain li { margin: .5rem 0; }
   @view-transition { navigation: auto; }
   .carousel { scroll-behavior: smooth; }
 }
+
+/* Questions that open to show their answers */
+.faq {
+  summary { padding: .5rem 0; border-bottom: 1px solid var(--line); font-weight: 600; }
+  summary::before { content: "▸"; display: inline-block; margin-inline-end: .5em; color: var(--pop); }
+  [open] > summary::before { rotate: 90deg; }
+}
+
+/* Key ideas on the welcome page */
+.welcome strong { color: var(--accent); }
