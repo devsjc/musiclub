@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .Data}}
-{{template "crumbs" .}}
+{{template "crumbs" $}}
 {{if eq .Stage "theme"}}
   {{if .ViewerIsPicker}}
   <p>You're picking the theme this month.</p>

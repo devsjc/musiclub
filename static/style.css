@@ -60,6 +60,7 @@ summary {
 .crumbs {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; margin: -.5rem 0 1.5rem; padding: 0;
   list-style: none; font-size: .85rem; color: var(--muted);
+  a { color: inherit; }
   > li + li::before { content: "›"; margin-inline-end: .5rem; color: var(--pop); }
   > [aria-current] { color: var(--fg); font-weight: 600; }
 }

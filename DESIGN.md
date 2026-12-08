@@ -370,7 +370,7 @@ Club creation is deliberately **not** a web route for now: use the CLI (`musiclu
 
 ### 8.2 Round Page by Phase
 
-The round and results pages open with a trail of season, round and phase, then the theme as its heading with the picker's name under it.
+The round and results pages open with a trail of season (linking to its stats), round and phase, then the theme as its heading with the picker's name under it.
 
 | Phase | Shows |
 |---|---|

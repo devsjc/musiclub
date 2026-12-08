@@ -44,6 +44,8 @@ func TestVotingPageRenders(t *testing.T) {
 
 	body := e.do("GET", page, &sam, c, nil).Body.String()
 
+	require.Contains(t, body, `href="/c/friends/stats?season=1">Season 1</a>`)
+
 	// Songs are shown with Listen link
 	require.Contains(t, body, `<span class="fit" style="--chars: 6">Song 1</span>`)
 	require.Contains(t, body, `<span class="fit" style="--chars: 5">Queen</span>`)

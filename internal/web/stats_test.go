@@ -46,6 +46,8 @@ func TestResultsPage(t *testing.T) {
 	body := rec.Body.String()
 
 	require.Contains(t, body, `aria-current="step">Results<`)
+	require.Contains(t, body, `href="/c/friends/stats?season=1">Season 1</a>`)
+	require.Contains(t, body, `href="/c/friends/rounds/2026-03">Round 2026-03</a>`)
 	require.Contains(t, body, "Best Song")
 	require.Contains(t, body, "Best Theme Fit")
 	require.Contains(t, body, "All Songs")
