@@ -1,0 +1,99 @@
+/* Results and statistics. */
+
+/* Series colours, in an order chosen so that neighbours can be told apart by the
+   colour-blind: players by number, and the first and last for votes. */
+:root {
+  --s1: light-dark(#2a78d6, #3987e5);
+  --s2: light-dark(#eb6834, #d95926);
+  --s3: light-dark(#1baf7a, #199e70);
+  --s4: light-dark(#eda100, #c98500);
+  --s5: light-dark(#e87ba4, #d55181);
+  --s6: light-dark(#008300, #0ca30c);
+  --s7: light-dark(#6250d6, #9085e9);
+  --s8: light-dark(#e34948, #e66767);
+}
+.s1 { --c: var(--s1); } .s2 { --c: var(--s2); } .s3 { --c: var(--s3); } .s4 { --c: var(--s4); }
+.s5 { --c: var(--s5); } .s6 { --c: var(--s6); } .s7 { --c: var(--s7); } .s8 { --c: var(--s8); }
+/* As on the title strips, best song is red and best theme blue */
+.fav { --c: var(--s8); } .fit { --c: var(--s1); } .trend { --c: var(--s4); }
+
+main .who { color: var(--who); font: 1.1rem/1.2 var(--playful); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.num { white-space: nowrap; }
+.medal { display: inline-block; width: 1.4em; text-align: center; }
+tbody th { font-weight: inherit; }
+summary.more { color: var(--accent); font-size: .9rem; &::before { content: "▸ "; color: var(--pop); } [open] > &::before { content: "▾ "; } }
+.dot { display: inline-block; width: .7rem; height: .7rem; margin-inline-end: .35rem; border-radius: 2px; background: var(--c); }
+.more .dot:not(:first-child) { margin-inline-start: .6rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0 1rem; margin: 0; font-size: .85rem; color: var(--muted); }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 2rem; align-items: start; }
+.quote { margin: 0 0 1rem; > blockquote { margin: 0; } > figcaption { padding-inline-start: 1.1rem; font-size: .9rem; color: var(--muted); &::before { content: "— "; } } }
+
+/* Points of interest */
+.tiles {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; margin: 0;
+  > div { padding: .6rem .8rem; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
+  dt { font-size: .8rem; color: var(--muted); }
+  dd { margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
+  strong { display: block; font: 1.3rem/1.3 var(--playful); color: var(--who); }
+}
+
+/* Songs, who sent them and what was said */
+.reveal {
+  > li { margin: 0; padding: .6rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .song { display: flex; justify-content: space-between; align-items: start; gap: 1rem; > .who { flex: none; max-width: 40%; } }
+  p { margin: .25rem 0; }
+  details ul { margin: .25rem 0 0; padding-inline-start: 1rem; }
+  details li { margin: .25rem 0; }
+}
+
+/* A bar of votes, --n of at most --max */
+.scores td:nth-child(2) { width: 60%; padding-inline: 0; }
+.bar {
+  display: flex; gap: 2px;
+  > span { width: calc(var(--n) / var(--max) * 100%); height: 1.4rem; background: var(--c); color: #fff; font: 700 .8rem/1.4rem system-ui, sans-serif; text-align: center; }
+  > .trend { color: #111; }
+  > :last-child { border-radius: 0 4px 4px 0; }
+}
+
+/* Wide tables scroll, under their first column */
+.scroll { overflow-x: auto; }
+.sticky {
+  font-size: .9rem;
+  th:first-child { position: sticky; left: 0; background: var(--bg); z-index: 1; }
+}
+.sticky .self { background: color-mix(in oklab, var(--muted) 18%, var(--bg)); }
+.heat { background: color-mix(in oklab, var(--line) calc(var(--pct) * 1%), var(--bg)); }
+.grid {
+  border-collapse: separate; border-spacing: 2px;
+  th, td { border: 0; padding: .3rem .4rem; }
+  th:first-child { min-width: 8rem; max-width: 10rem; }
+  .title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .75rem; color: var(--muted); }
+  td, thead th:not(:first-child) { text-align: center; white-space: nowrap; font-size: .8rem; }
+  td { border-radius: 3px; }
+  .right { background: var(--line); font-weight: 700; }
+  .wrong { background: color-mix(in oklab, var(--pop) 25%, var(--bg)); }
+}
+
+/* Running points (charts_fragment.html) */
+.race {
+  --c: var(--muted);
+  display: block; width: 100%; max-height: 30rem; margin-bottom: .5rem; overflow: visible; font-size: 12px;
+  text { fill: var(--fg); }
+  .tick { fill: var(--muted); }
+  .total { font-weight: 700; }
+  .grid, .cross { stroke: color-mix(in oklab, var(--muted) 25%, var(--bg)); stroke-width: 1; }
+  .cross { stroke: var(--muted); }
+  polyline { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  circle { fill: var(--c); stroke: var(--bg); stroke-width: 2; }
+  .leader { stroke: var(--c); }
+  .line { transition: opacity .15s; }
+  &:has(.line text:hover) .line:not(:has(text:hover)) { opacity: .15; }
+  .hit { fill: transparent; }
+  .round { outline: none; }
+  .tip { visibility: hidden; pointer-events: none; }
+  .round:is(:hover, :focus-visible) .tip { visibility: visible; }
+  .tip line:not(.cross) { stroke: var(--c); stroke-width: 2; }
+  .box { fill: var(--card); stroke: var(--line); }
+  @media (width >= 40rem) { font-size: 10.5px; }
+}

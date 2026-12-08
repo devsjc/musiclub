@@ -1,9 +1,26 @@
+{{/* Submitting a song: name it, then choose a link. Once the viewer has a main song, it is for their bonus track. */}}
+{{define "submission-form"}}
+{{with .Data}}
+<div id="submission-form">
+  <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-post="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-target="#submission-step2" hx-swap="innerHTML">
+    {{if eq .Panel "done"}}<input type="hidden" name="bonus" value="1">{{end}}
+    <p><input type="text" name="artist" placeholder="Artist" value="{{.Form.Artist}}" maxlength="200" required></p>
+    <p><input type="text" name="title" placeholder="Title" value="{{.Form.Title}}" maxlength="200" required></p>
+    <p><textarea name="note" placeholder="Note (optional)" maxlength="500" rows="2">{{.Form.Note}}</textarea></p>
+    <button type="submit">Find song</button>
+    <span class="htmx-indicator">Searching...</span>
+  </form>
+  <div id="submission-step2">{{if .Form.URL}}{{template "submission-manual-url" $}}{{end}}</div>
+</div>
+{{end}}
+{{end}}
+
 {{define "submission-candidates"}}
 {{with .Data}}
+{{if .Matches}}
 <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Round.Month}}/submission" class="mt-4">
-    <input type="hidden" name="note" value="{{.Note}}">
-
-    {{if .Matches}}
+    <input type="hidden" name="note" value="{{.Form.Note}}">
+    {{if .Form.Bonus}}<input type="hidden" name="bonus" value="1">{{end}}
     <input type="hidden" name="link_source" value="matched">
     <h3>Select the right match</h3>
     <div class="candidates">
@@ -26,31 +43,27 @@
         <button type="submit">Confirm song</button>
         <span class="muted" style="margin: 0 0.5rem;">or</span>
         <button type="button" class="secondary" hx-get="/c/{{$.Club.Slug}}/rounds/{{.Round.Month}}/submission/manual-url" 
-            hx-include="#submission-form [name='artist'], #submission-form [name='title'], #submission-form [name='note']" hx-target="#submission-step2" hx-swap="innerHTML">
+            hx-include="#submission-form [name='artist'], #submission-form [name='title'], #submission-form [name='note'], #submission-form [name='bonus']" hx-target="#submission-step2" hx-swap="innerHTML">
             None of these (paste my own link)
         </button>
     </div>
-    {{else}}
-    <p class="muted">Couldn't find matches. Paste your listening link below:</p>
-    <input type="hidden" name="artist" value="{{.Artist}}">
-    <input type="hidden" name="title" value="{{.Title}}">
-    <input type="hidden" name="link_source" value="manual">
-    <p><input type="url" name="url" placeholder="Link to listen (Spotify, YouTube, Bandcamp, ...)" maxlength="2000" required autofocus></p>
-    <button type="submit">Submit song</button>
-    {{end}}
 </form>
+{{else}}
+<p class="muted">Couldn't find matches. Paste your listening link below:</p>
+{{template "submission-manual-url" $}}
+{{end}}
 {{end}}
 {{end}}
 
 {{define "submission-manual-url"}}
 {{with .Data}}
 <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Round.Month}}/submission" class="mt-4">
-    <input type="hidden" name="artist" value="{{.Artist}}">
-    <input type="hidden" name="title" value="{{.Title}}">
-    <input type="hidden" name="note" value="{{.Note}}">
+    <input type="hidden" name="artist" value="{{.Form.Artist}}">
+    <input type="hidden" name="title" value="{{.Form.Title}}">
+    <input type="hidden" name="note" value="{{.Form.Note}}">
+    {{if .Form.Bonus}}<input type="hidden" name="bonus" value="1">{{end}}
     <input type="hidden" name="link_source" value="manual">
-    
-    <p><input type="url" name="url" placeholder="Link to listen (Spotify, YouTube, Bandcamp, ...)" maxlength="2000" required autofocus></p>
+    <p><input type="url" name="url" placeholder="Link to listen (Spotify, YouTube, Bandcamp, ...)" value="{{.Form.URL}}" maxlength="2000" required autofocus></p>
     <button type="submit">Submit song</button>
 </form>
 {{end}}

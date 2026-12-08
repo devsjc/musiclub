@@ -8,6 +8,7 @@ type Submission struct {
 	RoundID     int64
 	PlayerID    int64
 	Submitter   string // the player's name
+	IsBonus     bool   // their bonus track, rather than their main song
 	Title       string
 	Artist      string
 	URL         string // primary listening link

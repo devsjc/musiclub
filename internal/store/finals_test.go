@@ -168,7 +168,7 @@ func TestFinalClosesTheSeason(t *testing.T) {
 	e := newFinal(t)
 	ctx := context.Background()
 	total := func(where string) (n int) {
-		require.NoError(t, e.rounds.db.QueryRow(`SELECT COALESCE(SUM(total_points), 0) FROM player_totals t JOIN seasons s ON s.id = t.season_id
+		require.NoError(t, e.rounds.db.QueryRow(`SELECT COALESCE(SUM(points), 0) FROM player_rounds t JOIN seasons s ON s.id = t.season_id
 			WHERE s.club_id = ? AND `+where, e.club.ID).Scan(&n))
 		return n
 	}
@@ -189,7 +189,7 @@ func TestFinalClosesTheSeason(t *testing.T) {
 		require.Equal(t, won, f.Winner)
 	}
 	var honours int
-	require.NoError(t, e.rounds.db.QueryRow(`SELECT COUNT(*) FROM score_events WHERE kind = 'season_winner' AND points = 0`).Scan(&honours))
+	require.NoError(t, e.rounds.db.QueryRow(`SELECT SUM(season_wins) FROM player_rounds`).Scan(&honours))
 	require.Equal(t, 2, honours)
 	require.Equal(t, before, total("number = 1"), "the final earns no points")
 

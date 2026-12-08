@@ -13,6 +13,7 @@ var (
 	ErrMonthTaken       = errors.New("this club already has a round for that month")
 	ErrSeasonIncomplete = errors.New("every active player must pick a theme before the final")
 	ErrAlreadySubmitted = errors.New("you have already submitted a song for this round")
+	ErrBonusUsed        = errors.New("you have already played your bonus track this season")
 	ErrSubmissionInUse  = errors.New("that song is already on a ballot, so it can't be deleted")
 	ErrAlreadyVoted     = errors.New("you have already cast your ballot")
 	ErrInvalidBallot    = errors.New("invalid ballot")
@@ -22,8 +23,8 @@ var (
 	ErrSlugTaken        = errors.New("club slug already exists")
 )
 
-// rules maps the database's own rules (the RAISE codes in 0003_triggers.sql and
-// the constraints in 0001_tables.sql) to errors, by what SQLite's message ends with.
+// rules maps the database's own rules (the migrations' RAISE codes and
+// constraints) to errors, by what SQLite's message ends with.
 var rules = []struct {
 	message string
 	err     error
@@ -38,11 +39,13 @@ var rules = []struct {
 	{"UNIQUE constraint failed: final_votes.round_id, final_votes.voter_id", ErrAlreadyVoted},
 	{"own_song", fmt.Errorf("%w: cannot vote for your own song", ErrInvalidBallot)},
 	{"missing_guess", fmt.Errorf("%w: missing guess for a song", ErrInvalidBallot)},
+	{"not_a_submitter", fmt.Errorf("%w: that player has no song in this round", ErrInvalidBallot)},
 	{"own_guess", fmt.Errorf("%w: cannot guess your own song or yourself", ErrInvalidBallot)},
 	{"CHECK constraint failed: different_songs", fmt.Errorf("%w: favorite and best fit must be different songs", ErrInvalidBallot)},
-	{"UNIQUE constraint failed: guesses.ballot_id, guesses.guessed_player_id", fmt.Errorf("%w: cannot guess the same player twice", ErrInvalidBallot)},
+	{"guessed_twice", fmt.Errorf("%w: cannot guess the same player twice", ErrInvalidBallot)},
 	{"UNIQUE constraint failed: ballots.round_id, ballots.voter_id", ErrAlreadyVoted},
 	{"UNIQUE constraint failed: submissions.round_id, submissions.player_id", ErrAlreadySubmitted},
+	{"UNIQUE constraint failed: submissions.bonus_season_id, submissions.player_id", ErrBonusUsed},
 	{"UNIQUE constraint failed: rounds.club_id, rounds.month", ErrMonthTaken},
 	{"UNIQUE constraint failed: rounds.club_id", ErrRoundOpen},
 	{"UNIQUE constraint failed: players.club_id, players.name", ErrPlayerNameTaken},

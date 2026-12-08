@@ -4,21 +4,21 @@
 </nav>
 
 {{with .Data.Profile}}
-<h1>Stats: {{.Player.Name}}</h1>
+<h1>Stats: {{.Name}}</h1>
 
 <h2>All time</h2>
 <p>
-  <strong>Total Points:</strong> {{.TotalPoints}}<br>
-  <strong>Rounds Played:</strong> {{.RoundsPlayed}}
+  <strong>Total Points:</strong> {{.Points}}<br>
+  <strong>Rounds Played:</strong> {{.Played}}
 </p>
 
 <h2>Honours</h2>
 <table class="compact">
-  <tr><th>Best Song Wins</th><td>{{.Honours.FavoriteWins}}</td></tr>
-  <tr><th>Best Fit Wins</th><td>{{.Honours.BestFitWins}}</td></tr>
-  <tr><th>Overall Wins</th><td>{{.Honours.OverallWins}}</td></tr>
-  <tr><th>Songs of the Season</th><td>{{.Honours.SeasonWins}}</td></tr>
-  <tr><th>Trendsetter Points</th><td>{{.Honours.Trendsetter}}</td></tr>
+  <tr><th>Best Song Wins</th><td>{{.FavoriteWins}}</td></tr>
+  <tr><th>Best Fit Wins</th><td>{{.BestFitWins}}</td></tr>
+  <tr><th>Overall Wins</th><td>{{.Wins}}</td></tr>
+  <tr><th>Songs of the Season</th><td>{{.SeasonWins}}</td></tr>
+  <tr><th>Trendsetter Points</th><td>{{.Trendsetter}}</td></tr>
 </table>
 
 <h2>Songs Submitted</h2>
@@ -26,7 +26,7 @@
 <ul class="plain">
   {{range .Songs}}
   <li>
-    <strong>{{.Artist}} — {{.Title}}</strong> ({{.Month}})<br>
+    <strong>{{.Artist}} — {{.Title}}</strong>{{if .Bonus}} <span class="tag">bonus</span>{{end}} ({{.Month}})<br>
     <a href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">Listen</a>
   </li>
   {{end}}

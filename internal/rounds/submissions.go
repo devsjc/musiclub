@@ -34,6 +34,7 @@ type Song struct {
 	URL           string
 	Note          string
 	LinkSource    string // "manual" or "matched"
+	IsBonus       bool   // their bonus track for the season
 	ExternalID    string // the suggestion's video ID, for matched links
 }
 
@@ -79,6 +80,6 @@ func (s *Service) SubmitSong(ctx context.Context, clubID, roundID, playerID int6
 	}
 
 	return s.subs.Create(ctx, clubID, roundID, playerID, store.Song{
-		Artist: artist, Title: title, URL: finalURL, URLService: service, LinkSource: source, ExternalID: externalID, Note: note, SongKey: key,
+		Artist: artist, Title: title, URL: finalURL, URLService: service, LinkSource: source, ExternalID: externalID, Note: note, SongKey: key, IsBonus: song.IsBonus,
 	}, s.now())
 }

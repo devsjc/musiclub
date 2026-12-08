@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -64,18 +63,17 @@ func (e *scoreEnv) publish() {
 	require.NoError(e.t, e.rounds.Publish(context.Background(), e.club.ID, e.round.ID, t0))
 }
 
-// events returns "player kind points" for each score event, in no useful order.
+// events returns "player kind" for each score event, in no useful order.
 func (e *scoreEnv) events() []string {
 	e.t.Helper()
-	rows, err := e.rounds.db.Query(`SELECT p.name, e.kind, e.points FROM score_events e JOIN players p ON p.id = e.player_id`)
+	rows, err := e.rounds.db.Query(`SELECT p.name, e.kind FROM score_events e JOIN players p ON p.id = e.player_id`)
 	require.NoError(e.t, err)
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var name, kind string
-		var points int
-		require.NoError(e.t, rows.Scan(&name, &kind, &points))
-		out = append(out, fmt.Sprintf("%s %s %d", name, kind, points))
+		require.NoError(e.t, rows.Scan(&name, &kind))
+		out = append(out, name+" "+kind)
 	}
 	require.NoError(e.t, rows.Err())
 	return out
@@ -91,9 +89,7 @@ func TestScoresOnlyOnceClosed(t *testing.T) {
 	require.Empty(t, e.events(), "scores must stay hidden until the round is published")
 	e.publish()
 	require.ElementsMatch(t, []string{
-		"a favorite_vote 1", "b best_fit_vote 1",
-		"a favorite_winner 1", "b best_fit_winner 1",
-		"a overall_winner 0", "b overall_winner 0", // an honour, not points
+		"a favorite_vote", "b best_fit_vote",
 	}, e.events())
 }
 
@@ -109,12 +105,14 @@ func TestScoresWinnerAndTies(t *testing.T) {
 	e.advance()
 	e.publish()
 	require.ElementsMatch(t, []string{
-		"a favorite_vote 1", "a favorite_vote 1", "c favorite_vote 1",
-		"b best_fit_vote 1", "c best_fit_vote 1", "a best_fit_vote 1",
-		"a favorite_winner 1",
-		"a best_fit_winner 1", "b best_fit_winner 1", "c best_fit_winner 1", // three-way tie
-		"a overall_winner 0",
+		"a favorite_vote", "a favorite_vote", "c favorite_vote",
+		"b best_fit_vote", "c best_fit_vote", "a best_fit_vote",
 	}, e.events())
+
+	// Winning is an honour, not points. The three-way tie is shared.
+	var wins string
+	require.NoError(t, e.rounds.db.QueryRow(`SELECT group_concat(name || favorite_wins || best_fit_wins, ' ') FROM (SELECT * FROM player_rounds ORDER BY name)`).Scan(&wins))
+	require.Equal(t, "a11 b01 c01 d00 e00", wins)
 }
 
 func TestScoresNoVotesNoWinner(t *testing.T) {
@@ -136,11 +134,11 @@ func TestScoresTrendsetter(t *testing.T) {
 	e.advance()
 	e.advance()
 	e.publish()
-	require.ElementsMatch(t, []string{"a trendsetter 1", "a trendsetter 1", "d trendsetter 1"}, e.events())
+	require.ElementsMatch(t, []string{"a trendsetter", "a trendsetter", "d trendsetter"}, e.events())
 
 	// Splitting a false duplicate changes the scores of a closed round at once.
 	require.NoError(t, NewSubmissions(e.rounds.db).SetSongKey(context.Background(), e.club.ID, e.round.ID, e.subs["e"].ID, "split"))
-	require.ElementsMatch(t, []string{"a trendsetter 1", "a trendsetter 1"}, e.events())
+	require.ElementsMatch(t, []string{"a trendsetter", "a trendsetter"}, e.events())
 }
 
 func TestTallies(t *testing.T) {

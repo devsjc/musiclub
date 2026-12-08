@@ -24,29 +24,18 @@
     {{else}}
     <h2>Your song</h2>
       {{if eq .Panel "form"}}
-      <div id="submission-form">
-        <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-post="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission/search" hx-target="#submission-step2" hx-swap="innerHTML">
-          <p><input type="text" name="artist" placeholder="Artist" value="{{.Form.Artist}}" maxlength="200" required></p>
-          <p><input type="text" name="title" placeholder="Title" value="{{.Form.Title}}" maxlength="200" required></p>
-          <p><textarea name="note" placeholder="Note (optional)" maxlength="500" rows="2">{{.Form.Note}}</textarea></p>
-          <button type="submit">Find song</button>
-          <span class="htmx-indicator">Searching...</span>
-        </form>
-        <div id="submission-step2">
-          {{if .Form.URL}}
-          <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/submission" class="mt-4">
-              <input type="hidden" name="artist" value="{{.Form.Artist}}">
-              <input type="hidden" name="title" value="{{.Form.Title}}">
-              <input type="hidden" name="note" value="{{.Form.Note}}">
-              <input type="hidden" name="link_source" value="manual">
-              <p><input type="url" name="url" placeholder="Link to listen" value="{{.Form.URL}}" maxlength="2000" required></p>
-              <button type="submit">Submit song</button>
-          </form>
-          {{end}}
-        </div>
-      </div>
+      {{template "submission-form" $}}
       {{else if eq .Panel "done"}}
-      <p>{{.Form.Artist}} — {{.Form.Title}}</p>
+      <p>{{.Song.Artist}} — {{.Song.Title}}</p>
+      {{if .Bonus}}
+        {{if eq .Bonus.RoundID .ID}}<p>{{.Bonus.Artist}} — {{.Bonus.Title}} <span class="tag">bonus</span></p>{{end}}
+      {{else if .Open}}
+      <details{{if .Form.Bonus}} open{{end}}>
+        <summary><h2>Bonus track</h2></summary>
+        <p>Once a season, you can play a second song.</p>
+        {{template "submission-form" $}}
+      </details>
+      {{end}}
       {{else}}
       <p class="muted">You didn't submit a song.</p>
       {{end}}
@@ -125,7 +114,7 @@
         <li>
           <div class="tab">
             {{template "tab-row" .Title}}
-            {{template "tab-name" ""}}
+            {{if .IsBonus}}{{template "tab-name" "Bonus track"}}{{else}}{{template "tab-name" ""}}{{end}}
             {{template "tab-row" .Artist}}
           </div>
           {{if .Note}}<p class="muted">"{{.Note}}"</p>{{end}}
@@ -152,7 +141,7 @@
             <label>Favorite song<br>
             <select name="favorite_submission_id" required>
               <option value="">-- Choose a song --</option>
-              {{range .Songs}}{{if ne .PlayerID $.Player.ID}}<option value="{{.ID}}">{{.Artist}} — {{.Title}}</option>{{end}}{{end}}
+              {{range .Songs}}{{if ne .PlayerID $.Player.ID}}<option value="{{.ID}}">{{.Artist}} — {{.Title}}{{if .IsBonus}} (bonus){{end}}</option>{{end}}{{end}}
             </select>
             </label>
           </p>
@@ -161,7 +150,7 @@
             <label>Best fit for theme<br>
             <select name="best_fit_submission_id" required>
               <option value="">-- Choose a song --</option>
-              {{range .Songs}}{{if ne .PlayerID $.Player.ID}}<option value="{{.ID}}">{{.Artist}} — {{.Title}}</option>{{end}}{{end}}
+              {{range .Songs}}{{if ne .PlayerID $.Player.ID}}<option value="{{.ID}}">{{.Artist}} — {{.Title}}{{if .IsBonus}} (bonus){{end}}</option>{{end}}{{end}}
             </select>
             </label>
           </p>

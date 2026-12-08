@@ -32,13 +32,10 @@ func (s *Scores) Tallies(ctx context.Context, clubID, roundID int64) (map[int64]
 	rows, err := db.Query(ctx, s.db, func(r *sql.Rows, t *row) error {
 		return r.Scan(&t.id, &t.Favorite, &t.BestFit, &t.Winner)
 	},
-		`SELECT s.id,
-		        COUNT(*) FILTER (WHERE v.category = 'favorite'),
-		        COUNT(*) FILTER (WHERE v.category = 'best_fit'),
-		        EXISTS (SELECT 1 FROM winners w WHERE w.round_id = s.round_id AND w.submission_id = s.id AND w.category <> 'overall')
-		   FROM submissions s LEFT JOIN votes v ON v.submission_id = s.id
-		  WHERE s.club_id = ? AND s.round_id = ?
-		  GROUP BY s.id`, clubID, roundID)
+		`SELECT t.submission_id, t.favorite, t.best_fit,
+		        EXISTS (SELECT 1 FROM winners w WHERE w.round_id = t.round_id AND w.submission_id = t.submission_id AND w.category <> 'overall')
+		   FROM tallies t JOIN rounds r ON r.id = t.round_id
+		  WHERE r.club_id = ? AND r.id = ?`, clubID, roundID)
 	out := map[int64]Tally{}
 	for _, r := range rows {
 		out[r.id] = r.Tally

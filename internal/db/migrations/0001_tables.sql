@@ -51,7 +51,8 @@ CREATE TABLE rounds (
     closed_at             TEXT,
     UNIQUE (club_id, month),
     UNIQUE (season_id, picker_id),                    -- nobody picks twice in a season
-    UNIQUE (id, club_id),                             -- foreign key target
+    UNIQUE (id, club_id),                             -- foreign key targets
+    UNIQUE (id, season_id),
     FOREIGN KEY (season_id, club_id) REFERENCES seasons(id, club_id),
     FOREIGN KEY (picker_id, club_id) REFERENCES players(id, club_id),
     CHECK ((picker_id IS NULL) = is_final),
@@ -65,11 +66,15 @@ CREATE TABLE rounds (
 CREATE UNIQUE INDEX one_open_round ON rounds(club_id) WHERE phase <> 'closed';
 CREATE UNIQUE INDEX one_final ON rounds(season_id) WHERE is_final;
 
+-- Each player plays one song per round, and one bonus track per season. A bonus
+-- track says which season it is for; a main song doesn't.
 CREATE TABLE submissions (
     id            INTEGER PRIMARY KEY,
     club_id       INTEGER NOT NULL,
     round_id      INTEGER NOT NULL,
     player_id     INTEGER NOT NULL,
+    bonus_season_id INTEGER,
+    is_bonus      INTEGER NOT NULL GENERATED ALWAYS AS (bonus_season_id IS NOT NULL),
     title         TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
     artist        TEXT    NOT NULL CHECK (length(artist) BETWEEN 1 AND 200),
     url           TEXT    NOT NULL CHECK (url <> ''), -- primary listening link (§5.5)
@@ -82,11 +87,14 @@ CREATE TABLE submissions (
     song_key      TEXT    NOT NULL CHECK (song_key <> ''),   -- normalised duplicate key (§5.3), admin-editable
     submitted_at  TEXT    NOT NULL DEFAULT (datetime('now')),
     position      INTEGER,                            -- shuffled display order, set when voting opens
-    UNIQUE (round_id, player_id),                     -- rule 1: one song per player per round
+    UNIQUE (bonus_season_id, player_id),
     UNIQUE (id, round_id),                            -- foreign key target
+    FOREIGN KEY (round_id, bonus_season_id) REFERENCES rounds(id, season_id),
     FOREIGN KEY (round_id, club_id)  REFERENCES rounds(id, club_id) ON DELETE CASCADE,
     FOREIGN KEY (player_id, club_id) REFERENCES players(id, club_id)
 );
+
+CREATE UNIQUE INDEX one_main_song ON submissions(round_id, player_id) WHERE bonus_season_id IS NULL;   -- rule 1
 
 -- One ballot per voter per round. No cascade from submissions: a song that has
 -- been voted for or guessed at can't be deleted.
@@ -109,17 +117,15 @@ CREATE TABLE ballots (
     FOREIGN KEY (best_fit_submission_id, round_id) REFERENCES submissions(id, round_id)
 );
 
--- Who the voter thinks submitted each song (rule 5).
+-- Who the voter thinks submitted each song (rule 5). Triggers check who is guessed.
 CREATE TABLE guesses (
     ballot_id           INTEGER NOT NULL,
     round_id            INTEGER NOT NULL,
     submission_id       INTEGER NOT NULL,
     guessed_player_id   INTEGER NOT NULL,
     PRIMARY KEY (ballot_id, submission_id),
-    UNIQUE (ballot_id, guessed_player_id),            -- no player guessed twice
-    FOREIGN KEY (ballot_id, round_id)         REFERENCES ballots(id, round_id) ON DELETE CASCADE,
-    FOREIGN KEY (submission_id, round_id)     REFERENCES submissions(id, round_id),
-    FOREIGN KEY (round_id, guessed_player_id) REFERENCES submissions(round_id, player_id)   -- only submitters
+    FOREIGN KEY (ballot_id, round_id)     REFERENCES ballots(id, round_id) ON DELETE CASCADE,
+    FOREIGN KEY (submission_id, round_id) REFERENCES submissions(id, round_id)
 );
 
 -- One vote per player for the song of the season. Triggers limit it to finalists.

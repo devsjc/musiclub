@@ -98,12 +98,19 @@ BEGIN
     SELECT RAISE(ABORT, 'own_song')        FROM submissions WHERE id = NEW.submission_id AND player_id = NEW.voter_id;
 END;
 
--- Nobody guesses their own song, or guesses themselves.
+-- Nobody guesses their own song, themselves, or a player without a song. They can
+-- guess a player once among the main songs and once among the bonus tracks.
 CREATE TRIGGER guesses_insert BEFORE INSERT ON guesses
 BEGIN
     SELECT RAISE(ABORT, 'own_guess')
       FROM ballots b JOIN submissions s ON s.id = NEW.submission_id
      WHERE b.id = NEW.ballot_id AND b.voter_id IN (s.player_id, NEW.guessed_player_id);
+    SELECT RAISE(ABORT, 'not_a_submitter')
+     WHERE NOT EXISTS (SELECT 1 FROM submissions WHERE round_id = NEW.round_id AND player_id = NEW.guessed_player_id);
+    SELECT RAISE(ABORT, 'guessed_twice')
+      FROM guesses g JOIN submissions s ON s.id = g.submission_id
+     WHERE g.ballot_id = NEW.ballot_id AND g.guessed_player_id = NEW.guessed_player_id
+       AND s.is_bonus = (SELECT is_bonus FROM submissions WHERE id = NEW.submission_id);
 END;
 
 -- A ballot is cast whole, with a guess for every song but the voter's own. (Other

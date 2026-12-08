@@ -50,10 +50,14 @@ func TestResultsPage(t *testing.T) {
 	require.Contains(t, body, `href="/c/friends/rounds/2026-03">Round 2026-03</a>`)
 	require.Contains(t, body, "Best Song")
 	require.Contains(t, body, "Best Theme Fit")
-	require.Contains(t, body, "All Songs")
-	require.Contains(t, body, "Points Breakdown")
-	require.Contains(t, body, "Guessing Stats")
+	require.Contains(t, body, "Songs &amp; Reviews")
+	require.Contains(t, body, "Scores")
+	require.Contains(t, body, "Who Guessed Whom")
 	require.Contains(t, body, "Bowie fits rainy moods")
+	require.Contains(t, body, "Kit likes Sam&#39;s song", "reviews of every song")
+	require.Contains(t, body, `<td class="right">✓</td>`)
+	require.NotContains(t, body, `class="race"`, "one round is too few for a chart")
+	require.Contains(t, body, "</html>", "the template ran to the end")
 
 	// Round page for closed round redirects to results
 	roundURL := "/c/friends/rounds/2026-03"
@@ -75,6 +79,8 @@ func TestClubStatsPage(t *testing.T) {
 	require.Contains(t, body, "Leaderboard")
 	require.Contains(t, body, "Honours")
 	require.Contains(t, body, "Guess Matrix")
+	require.Contains(t, body, "Bonus Tracks")
+	require.Contains(t, body, "</html>")
 }
 
 func TestPlayerStatsPage(t *testing.T) {

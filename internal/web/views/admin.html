@@ -29,7 +29,7 @@
   <tr><th>Player</th><th></th></tr>
   {{range $.Data.Submissions}}
   <tr>
-    <td>{{.Submitter}}</td>
+    <td>{{.Submitter}}{{if .IsBonus}} <span class="tag">bonus</span>{{end}}</td>
     <td>
       {{if ne $.Data.Round.Phase "review"}}
       <button type="button" popovertarget="delete-{{.ID}}">Delete</button>

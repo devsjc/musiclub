@@ -1,0 +1,59 @@
+{{/* Players' running points (a raceChart). Hovering or focusing on a round reads it out, and on a name picks out its line. */}}
+{{define "race"}}{{with $c := .}}
+<svg class="race" viewBox="0 0 {{.W}} {{.H}}" role="group" aria-label="Running points by round">
+  {{range .Ticks}}<line class="grid" x1="{{$c.Left}}" x2="{{$c.Right}}" y1="{{.Y}}" y2="{{.Y}}"/><text class="tick" x="{{$c.Left}}" y="{{.Y}}" dx="-5" text-anchor="end" dominant-baseline="central">{{.Label}}</text>
+  {{end}}
+  {{range .Cols}}{{if .Label}}<text class="tick" x="{{.X}}" y="{{$c.H}}" dy="-8" text-anchor="middle">{{.Label}}</text>{{end}}{{end}}
+  {{range .Lines}}<g class="line {{.Class}}">
+    <polyline points="{{.Points}}"/>
+    <g transform="translate({{$c.Right}} 0)">
+      <circle cx="-10" cy="{{.EndY}}" r="4"/>
+      <line class="leader" x1="-4" y1="{{.EndY}}" x2="12" y2="{{.LabelY}}"/>
+      <text x="16" y="{{.LabelY}}" dominant-baseline="central"><tspan class="total">{{.Total}}</tspan> {{.Name}}</text>
+    </g>
+  </g>
+  {{end}}
+  {{range .Cols}}{{$col := .}}<g class="round" tabindex="0" role="img" aria-label="{{.Title}}:{{range .Dots}} {{.Name}} {{.Total}},{{end}}">
+    <rect class="hit" x="{{.HitX}}" y="0" width="{{.HitW}}" height="{{$c.H}}"/>
+    <g class="tip">
+      <line class="cross" x1="{{.X}}" x2="{{.X}}" y1="{{$c.Top}}" y2="{{$c.Bottom}}"/>
+      {{range .Dots}}<circle class="{{.Class}}" cx="{{$col.X}}" cy="{{.Y}}" r="4"/>{{end}}
+      <g transform="translate({{.TipX}} 0)">
+        <rect class="box" y="{{$c.Top}}" width="{{$c.TipW}}" height="{{.TipH}}" rx="4"/>
+        <text class="tick" x="8" y="{{$c.Top}}" dy="16">{{.Title}}</text>
+        {{range .Dots}}<line class="{{.Class}}" x1="8" x2="20" y1="{{.TextY}}" y2="{{.TextY}}" transform="translate(0 11)"/><text x="26" y="{{.TextY}}" dy="15"><tspan class="total">{{.Total}}</tspan> {{.Name}}</text>{{end}}
+      </g>
+    </g>
+  </g>
+  {{end}}
+</svg>
+{{end}}{{end}}
+
+{{/* A table cell with the share of guesses that were right (stats.Guesses), shaded by how big it is. */}}
+{{define "heat"}}{{if .Total}}<td class="num heat" style="--pct: {{printf "%.0f" .Pct}}" title="{{.Correct}} of {{.Total}} right">{{printf "%.0f" .Pct}}%</td>{{else}}<td class="num muted">–</td>{{end}}{{end}}
+
+{{/* Each round's share of right guesses, for every player (a stats.History). */}}
+{{define "guess-history"}}
+<div class="scroll">
+<table class="sticky">
+  <thead><tr><th>Player</th>{{range .Rounds}}<th class="num" title="{{.Theme}}">{{month .Month}}</th>{{end}}<th class="num">Total</th><th class="num">Right</th><th class="num" title="How often others guess their songs">Guessed</th></tr></thead>
+  <tbody>
+    {{range .Players}}<tr><th>{{.Name}}</th>{{range .Rounds}}{{template "heat" .Guesses}}{{end}}<td class="num"><strong>{{printf "%.0f" .Pct}}%</strong>&nbsp;<span class="medal">{{medal .GuessPlace}}</span></td><td class="num muted">{{.Correct}}/{{.Total}}</td>{{template "heat" .About}}</tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}
+
+{{/* The table behind the race: points in each round (a stats.History). */}}
+{{define "points-history"}}
+<details>
+  <summary class="more">Points by round</summary>
+  <div class="scroll">
+  <table class="sticky">
+    <thead><tr><th>Player</th>{{range .Rounds}}<th class="num" title="{{.Theme}}">{{month .Month}}</th>{{end}}<th class="num">Total</th></tr></thead>
+    <tbody>{{range .Players}}<tr><th>{{.Name}}</th>{{range .Rounds}}<td class="num">{{.Points}}</td>{{end}}<td class="num"><strong>{{.Points}}</strong></td></tr>{{end}}</tbody>
+  </table>
+  </div>
+</details>
+{{end}}
