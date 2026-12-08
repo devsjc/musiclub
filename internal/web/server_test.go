@@ -33,7 +33,7 @@ func TestStaticFiles(t *testing.T) {
 	defer d.Close()
 	h := NewServer(d, "test-secret", time.UTC, nil).Handler()
 
-	for _, path := range []string{"/static/style.css", "/static/htmx.min.js"} {
+	for _, path := range []string{"/static/style.css", "/static/jukebox.css", "/static/htmx.min.js", "/static/carousel.js", "/static/player.js", "/static/sriracha.woff2"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, http.StatusOK, rec.Code, path)

@@ -8,7 +8,7 @@
     <h3>Select the right match</h3>
     <div class="candidates">
         {{range $index, $m := .Matches}}
-        <label class="candidate-card" style="display: flex; gap: 1rem; align-items: center; margin-bottom: 0.75rem; padding: 0.5rem; border: 1px solid #ccc; border-radius: 4px; cursor: pointer;">
+        <label class="candidate-card">
             <input type="radio" name="candidate_index" value="{{$index}}" required {{if eq $index 0}}checked{{end}}>
             <input type="hidden" name="match_{{$index}}_url" value="{{$m.URL}}">
             <input type="hidden" name="match_{{$index}}_extid" value="{{$m.ExternalID}}">
@@ -16,7 +16,7 @@
             <input type="hidden" name="match_{{$index}}_title" value="{{$m.Title}}">
             <div>
                 <strong>{{$m.Artist}} — {{$m.Title}}</strong><br>
-                <a href="{{$m.URL}}" target="_blank" rel="noopener noreferrer nofollow" onclick="event.stopPropagation()">Preview link</a>
+                <a href="{{$m.URL}}" target="_blank" rel="noopener noreferrer nofollow">Preview link</a>
             </div>
         </label>
         {{end}}

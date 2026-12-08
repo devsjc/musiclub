@@ -1,16 +1,18 @@
 {{define "content"}}
-<nav class="breadcrumbs">
-  <a href="/c/{{.Club.Slug}}">← Current round</a>
-</nav>
-
-<h1>Season {{.Data.Round.Season}}: {{.Data.Round.Theme}}</h1>
+{{template "crumbs" .Data.Round}}
+<h1>“{{.Data.Round.Theme}}”</h1>
 
 <h2>Song of the season</h2>
-<ul>
+<div class="winners">
   {{range .Data.Finalists}}{{if .Winner}}
-  <li><strong>{{.Artist}} — {{.Title}}</strong> (submitted by {{.SubmitterName}}) — {{.Votes}} votes</li>
+  <div class="tab best-both">
+    {{template "tab-row" .Title}}
+    {{template "tab-name" .SubmitterName}}
+    {{template "tab-row" .Artist}}
+  </div>
+  <p class="muted">{{.Votes}} vote{{if ne .Votes 1}}s{{end}}</p>
   {{end}}{{end}}
-</ul>
+</div>
 
 <h2>All finalists</h2>
 <table>
@@ -28,4 +30,5 @@
 </table>
 
 <p><a href="/c/{{.Club.Slug}}/stats?season={{.Data.Round.Season}}">Season {{.Data.Round.Season}} stats &rarr;</a></p>
+<p><a href="/c/{{.Club.Slug}}">← Current round</a></p>
 {{end}}

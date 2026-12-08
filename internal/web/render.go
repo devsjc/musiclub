@@ -5,6 +5,8 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"musiclub/internal/domain"
 )
@@ -22,6 +24,12 @@ type page struct {
 	Data   any
 }
 
+var viewFuncs = template.FuncMap{
+	// chars is the length of s as a title strip shows it (uppercased), which its
+	// CSS turns into a font size that fits.
+	"chars": func(s string) int { return utf8.RuneCountInString(strings.ToUpper(s)) },
+}
+
 // parseViews builds one template set per page (layout + page), so each page can
 // define its own "content" block.
 func parseViews() map[string]*template.Template {
@@ -29,7 +37,7 @@ func parseViews() map[string]*template.Template {
 	out := make(map[string]*template.Template, len(names))
 	for _, n := range names {
 		// Include all fragment files
-		out[n] = template.Must(template.ParseFS(viewsFS, "views/layout.html", "views/"+n+".html", "views/*_fragment.html"))
+		out[n] = template.Must(template.New(n).Funcs(viewFuncs).ParseFS(viewsFS, "views/layout.html", "views/"+n+".html", "views/*_fragment.html"))
 	}
 	return out
 }

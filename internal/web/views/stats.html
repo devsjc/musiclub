@@ -63,7 +63,7 @@
 
 <h2>Guessing Stats</h2>
 <p>Overall correct guesses across these rounds: <strong>{{printf "%.1f" .Data.ClubStats.GuessStats.OverallCorrectPct}}%</strong></p>
-<div class="guesses-layout" style="display: flex; gap: 2rem;">
+<div class="guesses-layout">
   <div>
     <h3>Most Guessable</h3>
     <table>
@@ -110,7 +110,7 @@
         <th>{{$row.Name}}</th>
         {{range $col := $.Data.ClubStats.MatrixPlayers}}
           {{if eq $row.ID $col.ID}}
-          <td style="background: #eee;">-</td>
+          <td class="self">-</td>
           {{else}}
           {{$map := index $.Data.ClubStats.GuessMatrix $row.ID}}
           <td title="{{$row.Name}} guessing {{$col.Name}}">{{if $map}}{{printf "%.0f" (index $map $col.ID)}}{{else}}0{{end}}%</td>

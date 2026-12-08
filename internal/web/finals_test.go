@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func TestFinalFlow(t *testing.T) {
 	require.NotContains(t, body, option(0))
 	require.Contains(t, body, option(1))
 	require.NotContains(t, body, option(2), "pat's song won best fit, not favourite")
-	require.Contains(t, body, fmt.Sprintf(`src="%s/songs/%d/audio"`, page, subs[0].ID))
+	require.Contains(t, body, fmt.Sprintf(`href="%s/songs/%d/audio"`, page, subs[0].ID))
 	wantStatus(t, e.do("GET", fmt.Sprintf("%s/songs/%d/audio", page, subs[0].ID), &sam, c, nil), http.StatusOK)
 
 	vote := func(i int) url.Values { return url.Values{"submission_id": {fmt.Sprint(subs[i].ID)}} }
@@ -71,8 +72,9 @@ func TestFinalFlow(t *testing.T) {
 
 	body = e.do("GET", page+"/results", &pat, c, nil).Body.String()
 	require.Contains(t, body, "Song of the season")
-	require.Contains(t, body, "<strong>Beatles — Song 2</strong> (submitted by kit) — 2 votes")
-	require.NotContains(t, body, "<strong>Queen")
+	require.Equal(t, 1, strings.Count(body, `class="tab best-both"`), "one song of the season")
+	require.Contains(t, body, `<span class="fit" style="--chars: 6">Song 2</span>`)
+	require.Contains(t, body, "2 votes")
 
 	// Stats start again, and the old season is still there.
 	body = e.do("GET", "/c/friends/stats", &pat, c, nil).Body.String()
