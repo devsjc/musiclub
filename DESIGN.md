@@ -316,7 +316,7 @@ Triggers refuse a write by raising a short code such as `wrong_phase`. `store.ru
 
 ## 7. Scoring
 
-Scores are never stored: the `score_events` view derives them from ballots and submissions, with one row per point. It covers only `closed` rounds, so nothing can leak early. Changing a rule, or a song key, changes past results too.
+Scores are never stored: the `score_events` view derives them from ballots and submissions, with one row per point. It covers only `closed` rounds, so nothing can leak early. `all_score_events`, `all_guess_results` and `all_player_rounds` cover every phase, for the admin's results preview of a round in review; like `votes` and `winners`, players must not see them before a round closes. Changing a rule, or a song key, changes past results too.
 
 | View | Holds |
 |---|---|
@@ -354,7 +354,7 @@ Everything club-specific lives under `/c/{club}`. Full-page routes render comple
 | GET | `/c/{club}/rounds/{month}/vote` | Ballot form (`voting`) |
 | POST | `/c/{club}/rounds/{month}/ballot` | Save ballot + guesses, or the vote in a final |
 | GET | `/c/{club}/rounds/{month}/songs/{id}/audio` | A song's audio, during voting (§5.6) |
-| GET | `/c/{club}/rounds/{month}/results` | Results (`closed` only; 404/redirect otherwise) |
+| GET | `/c/{club}/rounds/{month}/results` | Results (`closed` only; 404/redirect otherwise). Admins also see it in `review`, as a preview with a text box per section for their notes |
 | GET | `/c/{club}/stats` | Past rounds, leaderboard and stats for the open season, `?season=N` or `?season=all` |
 | GET | `/c/{club}/stats/players/{id}` | Per-player drill-down |
 | GET | `/c/{club}/admin` | Admin dashboard: players, current round |
@@ -364,6 +364,7 @@ Everything club-specific lives under `/c/{club}`. Full-page routes render comple
 | POST | `/c/{club}/admin/rounds/{month}/submissions/{id}/delete` | Delete a submission (e.g. if a player chose the wrong song) |
 | POST | `/c/{club}/admin/rounds/{month}/song-keys` | Edit a submission's `song_key` (merge/split duplicates) |
 | POST | `/c/{club}/admin/rounds/{month}/quotes` | Add / remove / reorder featured quotes |
+| POST | `/c/{club}/admin/rounds/{month}/notes` | Save the admin's notes for the results page (`review` only; plain text, one per section, blank removes) |
 | POST | `/c/{club}/admin/rounds/{month}/publish` | Publish: close the round |
 
 Club creation is deliberately **not** a web route for now: use the CLI (`musiclub club add --slug friends --name "Friday Friends"`), which keeps the exposed surface small. Easy to add a site-admin page later.
@@ -378,7 +379,7 @@ The round and results pages open with a trail of season (linking to its stats), 
 | `submitting` | Theme, deadline countdown, two-step submission form (artist + title, then pick a suggested match or paste a URL; §5.5), "who has submitted" checklist (names only, never songs). |
 | `voting` | Anonymised, shuffled songs as jukebox title strips (`jukebox.css`; the centre box, for the submitter's name, stays empty) in a carousel, with keys for the current one: a link key (its primary link) and, once its audio is downloaded, a Play key. Above them is the song last played, which also plays and pauses it. It swipes and snaps in CSS alone; `carousel.js` adds arrows and a star per song. Then the ballot form, collapsed in a `<details>` until opened; once they have voted, the "who has voted" checklist instead. |
 | `review` | Players: "Voting is closed. Results are coming soon." Admin: link to the review page. |
-| `closed` | Full reveal: the winners as title strips, who chose what, tallies, **featured quotes** for the winning songs, points breakdown, monthly stats. |
+| `closed` | Full reveal: the winners as title strips, who chose what, tallies, **featured quotes** for the winning songs, the admin's notes, points breakdown, monthly stats. |
 
 ### 8.3 HTMX Usage (keep it modest)
 

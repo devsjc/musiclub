@@ -98,6 +98,10 @@ var (
 		refuse(http.StatusUnprocessableEntity, "", store.ErrNotFound, store.ErrNotAWinner,
 			rounds.ErrSongKeyRequired, rounds.ErrQuoteRequired),
 	}
+	notesRefusals = refusals{
+		refuse(http.StatusConflict, "Notes can only be changed before the results are published.", store.ErrWrongPhase),
+		refuse(http.StatusUnprocessableEntity, "", rounds.ErrRoundNoteTooLong),
+	}
 	publishRefusals = refusals{
 		refuse(http.StatusConflict, "No quotes have been featured yet. Check 'Publish anyway' to proceed without quotes.", rounds.ErrQuotesNotCurated),
 		refuse(http.StatusConflict, "", store.ErrWrongPhase),

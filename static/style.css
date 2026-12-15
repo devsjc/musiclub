@@ -204,3 +204,6 @@ ul.plain li { margin: .5rem 0; }
 
 /* Key ideas on the welcome page */
 .welcome strong { color: var(--accent); }
+.host-note { border-left: 3px solid var(--accent); padding: .1rem 0 .1rem .9rem; margin: .75rem 0; font-style: italic; white-space: pre-line; }
+.preview { border: 1px dashed var(--accent); border-radius: .4rem; padding: .5rem .9rem; }
+label.note-box { display: block; margin: .5rem 0 1rem; }

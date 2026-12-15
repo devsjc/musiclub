@@ -21,6 +21,7 @@ type Server struct {
 	rounds      *store.Rounds
 	submissions *store.Submissions
 	quotes      *store.Quotes
+	notes       *store.Notes
 	finals      *store.Finals
 	audio       *store.Audio
 	roundSvc    *rounds.Service
@@ -39,6 +40,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 		rounds:      store.NewRounds(db),
 		submissions: store.NewSubmissions(db),
 		quotes:      store.NewQuotes(db),
+		notes:       store.NewNotes(db),
 		finals:      store.NewFinals(db),
 		audio:       store.NewAudio(db),
 		roundSvc:    rounds.New(db, resolver),
@@ -78,6 +80,7 @@ func NewServer(db *sql.DB, cookieSecret string, loc *time.Location, resolver *li
 	s.mux.Handle("GET /c/{club}/admin/rounds/{month}/review", s.adminRoute(s.inRound(s.handleAdminReview)))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/song-keys", s.adminRoute(s.inRound(s.handleAdminSongKeys)))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/quotes", s.adminRoute(s.inRound(s.handleAdminQuotes)))
+	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/notes", s.adminRoute(s.inRound(s.handleAdminNotes)))
 	s.mux.Handle("POST /c/{club}/admin/rounds/{month}/publish", s.adminRoute(s.inRound(s.handleAdminPublish)))
 	return s
 }

@@ -32,6 +32,7 @@ type Service struct {
 	subs     *store.Submissions
 	ballots  *store.Ballots
 	quotes   *store.Quotes
+	notes    *store.Notes
 	scores   *store.Scores
 	finals   *store.Finals
 	resolver *linkresolver.Resolver
@@ -45,6 +46,7 @@ func New(db *sql.DB, resolver *linkresolver.Resolver) *Service {
 		subs:     store.NewSubmissions(db),
 		ballots:  store.NewBallots(db),
 		quotes:   store.NewQuotes(db),
+		notes:    store.NewNotes(db),
 		scores:   store.NewScores(db),
 		finals:   store.NewFinals(db),
 		resolver: resolver,

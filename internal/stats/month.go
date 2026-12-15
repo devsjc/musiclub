@@ -58,7 +58,13 @@ func (s RoundSummary) ByRound() []PlayerHistory {
 	return out
 }
 
-func (s *Store) MonthSummary(ctx context.Context, roundID int64) (RoundSummary, error) {
+// MonthSummary is a round's results. A preview reads every phase, so an admin can
+// see a round in review; callers must show players only a closed round.
+func (s *Store) MonthSummary(ctx context.Context, roundID int64, preview bool) (RoundSummary, error) {
+	guessView := "guess_results"
+	if preview {
+		guessView = "all_guess_results"
+	}
 	var sum RoundSummary
 	var clubID, seasonID int64
 	var month string
@@ -66,26 +72,26 @@ func (s *Store) MonthSummary(ctx context.Context, roundID int64) (RoundSummary, 
 	if err != nil {
 		return sum, err
 	}
-	if sum.History, err = s.history(ctx, clubID, seasonID, month); err != nil {
+	if sum.History, err = s.history(ctx, clubID, seasonID, month, preview); err != nil {
 		return sum, err
 	}
-	if sum.Songs, err = s.songs(ctx, roundID); err != nil {
+	if sum.Songs, err = s.songs(ctx, roundID, guessView); err != nil {
 		return sum, err
 	}
 	if sum.Winners, err = s.winners(ctx, roundID); err != nil {
 		return sum, err
 	}
-	sum.Guesses, err = s.guesses(ctx, roundID)
+	sum.Guesses, err = s.guesses(ctx, roundID, guessView)
 	return sum, err
 }
 
-func (s *Store) songs(ctx context.Context, roundID int64) ([]Song, error) {
+func (s *Store) songs(ctx context.Context, roundID int64, guessView string) ([]Song, error) {
 	songs, err := db.Query(ctx, s.db, func(r *sql.Rows, v *Song) error {
 		return r.Scan(&v.ID, &v.PlayerID, &v.Submitter, &v.IsBonus, &v.Artist, &v.Title, &v.URL, &v.Note,
 			&v.FavoriteVotes, &v.BestFitVotes, &v.Correct, &v.Total)
 	}, `SELECT s.id, p.id, p.name, s.is_bonus, s.artist, s.title, s.url, COALESCE(s.note, ''), t.favorite, t.best_fit,
-		       (SELECT COALESCE(SUM(correct), 0) FROM guess_results g WHERE g.submission_id = s.id),
-		       (SELECT COUNT(*)                  FROM guess_results g WHERE g.submission_id = s.id)
+		       (SELECT COALESCE(SUM(correct), 0) FROM `+guessView+` g WHERE g.submission_id = s.id),
+		       (SELECT COUNT(*)                  FROM `+guessView+` g WHERE g.submission_id = s.id)
 		  FROM submissions s
 		  JOIN players p ON p.id = s.player_id
 		  JOIN tallies t ON t.submission_id = s.id
@@ -151,7 +157,7 @@ func (s *Store) winners(ctx context.Context, roundID int64) ([]Winner, error) {
 		 ORDER BY CASE w.category WHEN 'favorite' THEN 1 WHEN 'best_fit' THEN 2 ELSE 3 END, s.position, s.id`, roundID)
 }
 
-func (s *Store) guesses(ctx context.Context, roundID int64) (map[int64]map[int64]Guess, error) {
+func (s *Store) guesses(ctx context.Context, roundID int64, guessView string) (map[int64]map[int64]Guess, error) {
 	type row struct {
 		submission, guesser int64
 		Guess
@@ -159,7 +165,7 @@ func (s *Store) guesses(ctx context.Context, roundID int64) (map[int64]map[int64
 	rows, err := db.Query(ctx, s.db, func(r *sql.Rows, v *row) error {
 		return r.Scan(&v.submission, &v.guesser, &v.Name, &v.Correct)
 	}, `SELECT g.submission_id, g.guesser_id, p.name, g.correct
-		  FROM guess_results g JOIN players p ON p.id = g.guessed_player_id
+		  FROM `+guessView+` g JOIN players p ON p.id = g.guessed_player_id
 		 WHERE g.round_id = ?`, roundID)
 	out := map[int64]map[int64]Guess{}
 	for _, r := range rows {

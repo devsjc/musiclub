@@ -38,6 +38,8 @@
   {{end}}
 </table>
 
+{{if eq .Round.Phase "review"}}<p><a href="/c/{{$.Club.Slug}}/rounds/{{.Round.Month}}/results">Preview results &amp; write notes →</a></p>{{end}}
+
 <h2>Featured Quotes</h2>
 {{if .FeaturedQuotes}}
 <ul class="plain">

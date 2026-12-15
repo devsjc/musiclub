@@ -3,7 +3,9 @@ package rounds
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"musiclub/internal/domain"
 	"musiclub/internal/store"
@@ -13,6 +15,7 @@ var (
 	ErrQuotesNotCurated = errors.New("no featured quotes selected for winning songs; check confirm to publish anyway")
 	ErrSongKeyRequired  = errors.New("song key cannot be empty")
 	ErrQuoteRequired    = errors.New("quote cannot be empty")
+	ErrRoundNoteTooLong = fmt.Errorf("each note must be at most %d characters", domain.MaxNoteLength)
 )
 
 type ReviewData struct {
@@ -75,6 +78,20 @@ func (s *Service) AddFeaturedQuote(ctx context.Context, clubID, roundID, submiss
 		BallotID:     ballotID,
 		Quote:        quote,
 	})
+}
+
+// SetNotes saves the admin's notes for the results page, one per section in
+// domain.NoteSections. A blank note removes it. Only during review.
+func (s *Service) SetNotes(ctx context.Context, clubID, roundID int64, notes map[string]string) error {
+	clean := make(map[string]string, len(domain.NoteSections))
+	for _, section := range domain.NoteSections {
+		body := strings.TrimSpace(strings.ReplaceAll(notes[section], "\r\n", "\n"))
+		if utf8.RuneCountInString(body) > domain.MaxNoteLength {
+			return ErrRoundNoteTooLong
+		}
+		clean[section] = body
+	}
+	return s.notes.Save(ctx, clubID, roundID, clean)
 }
 
 // Publish closes the round. Unless forced, it refuses if there are winners but

@@ -50,7 +50,7 @@ type BonusTrack struct {
 func (s *Store) ClubStats(ctx context.Context, clubID, seasonID int64) (ClubStats, error) {
 	var cs ClubStats
 	var err error
-	if cs.History, err = s.history(ctx, clubID, seasonID, always); err != nil {
+	if cs.History, err = s.history(ctx, clubID, seasonID, always, false); err != nil {
 		return cs, err
 	}
 
@@ -121,7 +121,7 @@ func (s *Store) PlayerProfile(ctx context.Context, clubID, playerID int64) (Play
 	if err != nil {
 		return p, err
 	}
-	totals, err := s.scores(ctx, "club_id", "TRUE", clubID, 0, always)
+	totals, err := s.scores(ctx, "player_rounds", "club_id", "TRUE", clubID, 0, always)
 	if err != nil {
 		return p, err
 	}

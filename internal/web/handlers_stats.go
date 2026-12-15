@@ -18,28 +18,48 @@ func (s *Server) handleRoundResults(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusNotFound, "Not found")
 		return
 	}
-	if rnd.Phase != domain.PhaseClosed {
+	// Players see a closed round. Admins also preview a round in review, to
+	// write its notes. Final rounds have no preview.
+	preview := rnd.Phase == domain.PhaseReview && !rnd.IsFinal && isAdmin(r)
+	if rnd.Phase != domain.PhaseClosed && !preview {
 		http.Redirect(w, r, "/c/"+club.Slug+"/rounds/"+month, http.StatusSeeOther)
 		return
 	}
+	s.renderResults(w, r, rnd, http.StatusOK, "")
+}
+
+// renderResults shows a round's results: to everyone once it's closed, or as an
+// admin's preview, with the notes form, while it's in review.
+func (s *Server) renderResults(w http.ResponseWriter, r *http.Request, rnd domain.Round, status int, msg string) {
+	ctx := r.Context()
 
 	if rnd.IsFinal {
-		finalists, err := s.finals.List(ctx, club.ID, rnd.ID)
+		finalists, err := s.finals.List(ctx, rnd.ClubID, rnd.ID)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
-		s.render(w, r, http.StatusOK, "final_results", page{
+		s.render(w, r, status, "final_results", page{
 			Title: "Results - " + rnd.Month,
 			Data:  map[string]any{"Round": rnd, "Finalists": finalists},
 		})
 		return
 	}
 
-	summary, err := s.stats.MonthSummary(ctx, rnd.ID)
+	preview := rnd.Phase == domain.PhaseReview
+	summary, err := s.stats.MonthSummary(ctx, rnd.ID, preview)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	saved, err := s.notes.List(ctx, rnd.ClubID, rnd.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	notes := make(map[string]resultNote, len(domain.NoteSections))
+	for _, section := range domain.NoteSections {
+		notes[section] = resultNote{Section: section, Body: saved[section], Editable: preview}
 	}
 
 	current, err := s.currentRound(ctx)
@@ -48,15 +68,30 @@ func (s *Server) handleRoundResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.render(w, r, http.StatusOK, "results", page{
+	s.render(w, r, status, "results", page{
 		Title: "Results - " + rnd.Month,
+		Error: msg,
 		Data: map[string]any{
 			"Round":   rnd,
 			"Summary": summary,
 			"Current": current,
 			"Race":    newRace(summary.History),
+			"Notes":   notes,
+			"Preview": preview,
 		},
 	})
+}
+
+// resultNote is one section's note on the results page. In a preview it's a
+// text box for the admin.
+type resultNote struct {
+	Section, Body string
+	Editable      bool
+}
+
+func isAdmin(r *http.Request) bool {
+	p := playerFrom(r.Context())
+	return p != nil && p.IsAdmin
 }
 
 // handleClubStats shows one season, ?season=N (the open one by default), or ?season=all.

@@ -54,23 +54,28 @@ type Guesses struct{ Correct, Total int }
 func (g Guesses) Pct() float64 { return 100 * float64(g.Correct) / float64(max(g.Total, 1)) }
 
 // history covers one of the club's seasons, or all if seasonID is 0, up to and
-// including a month.
-func (s *Store) history(ctx context.Context, clubID, seasonID int64, through string) (History, error) {
+// including a month. A preview also counts the round in review, which is what
+// the round's results will show once it's published.
+func (s *Store) history(ctx context.Context, clubID, seasonID int64, through string, preview bool) (History, error) {
+	src, counted := "player_rounds", "phase = 'closed'"
+	if preview {
+		src, counted = "all_player_rounds", "phase IN ('closed', 'review')"
+	}
 	var h History
 	var err error
 	h.Rounds, err = db.Query(ctx, s.db, func(r *sql.Rows, v *HistoryRound) error {
 		return r.Scan(&v.Month, &v.Theme)
 	}, `SELECT month, theme FROM rounds
-		 WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2) AND month <= ?3 AND phase = 'closed' AND NOT is_final
+		 WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2) AND month <= ?3 AND `+counted+` AND NOT is_final
 		 ORDER BY month`, clubID, seasonID, through)
 	if err != nil {
 		return h, err
 	}
-	totals, err := s.scores(ctx, "club_id", "TRUE", clubID, seasonID, through)
+	totals, err := s.scores(ctx, src, "club_id", counted, clubID, seasonID, through)
 	if err != nil {
 		return h, err
 	}
-	rounds, err := s.scores(ctx, "month", "NOT is_final", clubID, seasonID, through)
+	rounds, err := s.scores(ctx, src, "month", counted+" AND NOT is_final", clubID, seasonID, through)
 	byPlayer := map[int64][]Score{}
 	for _, r := range rounds {
 		byPlayer[r.PlayerID] = append(byPlayer[r.PlayerID], r.Score)
@@ -84,7 +89,7 @@ func (s *Store) history(ctx context.Context, clubID, seasonID int64, through str
 }
 
 // scores sums up every player's rounds for each value of a column.
-func (s *Store) scores(ctx context.Context, per, where string, clubID, seasonID int64, through string) ([]PlayerScore, error) {
+func (s *Store) scores(ctx context.Context, src, per, where string, clubID, seasonID int64, through string) ([]PlayerScore, error) {
 	return db.Query(ctx, s.db, func(r *sql.Rows, p *PlayerScore) error {
 		return r.Scan(&p.PlayerID, &p.Name, &p.Played, &p.Points, &p.FavoriteVotes, &p.BestFitVotes, &p.Trendsetter,
 			&p.FavoriteWins, &p.BestFitWins, &p.SeasonWins, &p.Correct, &p.Total, &p.About.Correct, &p.About.Total,
@@ -93,7 +98,7 @@ func (s *Store) scores(ctx context.Context, per, where string, clubID, seasonID 
 		       SUM(favorite_wins), SUM(best_fit_wins), SUM(season_wins), SUM(correct), SUM(guesses), SUM(found_by), SUM(guessed_by),
 		       iif(SUM(correct) > 0, DENSE_RANK() OVER (PARTITION BY `+per+` ORDER BY 1.0 * SUM(correct) / SUM(guesses) DESC), 0),
 		       iif(SUM(favorite_wins + best_fit_wins) > 0, DENSE_RANK() OVER (PARTITION BY `+per+` ORDER BY SUM(favorite_wins + best_fit_wins) DESC), 0)
-		  FROM player_rounds
+		  FROM `+src+`
 		 WHERE club_id = ?1 AND (?2 = 0 OR season_id = ?2) AND month <= ?3 AND `+where+`
 		 GROUP BY `+per+`, player_id
 		 ORDER BY `+per+`, SUM(points) DESC, SUM(favorite_wins + best_fit_wins) DESC, name`, clubID, seasonID, through)

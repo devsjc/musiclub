@@ -106,7 +106,7 @@ func setupClosedRound(t *testing.T) (*Store, *rounds.Service, domain.Club, domai
 func TestMonthSummary(t *testing.T) {
 	statsStore, _, _, r, sam, _, pat := setupClosedRound(t)
 
-	sum, err := statsStore.MonthSummary(context.Background(), r.ID)
+	sum, err := statsStore.MonthSummary(context.Background(), r.ID, false)
 	require.NoError(t, err)
 
 	// Kit and Sam tie for best song; Pat wins best fit, and has the most votes overall.

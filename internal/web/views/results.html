@@ -1,10 +1,21 @@
 {{define "content"}}
 {{template "crumbs" .}}
+{{if .Data.Preview}}
+<form id="notes-form" class="preview" method="post" action="/c/{{.Club.Slug}}/admin/rounds/{{.Data.Round.Month}}/notes">
+  <p><strong>Preview — players can't see this yet.</strong>
+  Add a note to any section below (plain text; a blank line starts a new paragraph).
+  Notes can be changed until you publish.</p>
+  <button>Save notes</button>
+  <a href="/c/{{.Club.Slug}}/admin/rounds/{{.Data.Round.Month}}/review">← Back to review</a>
+</form>
+{{end}}
 <h1>“{{.Data.Round.Theme}}”</h1>
 <p class="picker" title="Picked this theme">{{.Data.Round.PickerName}}</p>
+{{template "note" $.Data.Notes.intro}}
 {{with .Data.Summary}}
 
 <h2>Winners</h2>
+{{template "note" $.Data.Notes.winners}}
 <div class="winners">
   {{$category := ""}}
   {{range .Winners}}
@@ -35,6 +46,7 @@
 {{end}}
 
 <h2>Songs &amp; Reviews</h2>
+{{template "note" $.Data.Notes.songs}}
 <ul class="plain reveal">
   {{range .Songs}}
   <li>
@@ -62,6 +74,7 @@
 </ul>
 
 <h2>Scores</h2>
+{{template "note" $.Data.Notes.points}}
 {{with $players := .ByRound}}
 <p class="legend"><span><span class="dot fav"></span>Best song votes</span> <span><span class="dot fit"></span>Best theme votes</span> <span><span class="dot trend"></span>Trendsetter</span></p>
 <table class="scores">
@@ -96,6 +109,7 @@
 
 {{if .Guesses}}
 <h2>Who Guessed Whom</h2>
+{{template "note" $.Data.Notes.guesses}}
 <p>Down the side is each song and who really submitted it; across the top, who was guessing.</p>
 <div class="scroll">
 <table class="sticky grid">
@@ -147,5 +161,20 @@
 <p><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}">{{.Month}}</a>: {{.Summary}}.</p>
 {{end}}
 
+{{if .Data.Preview}}
+<p><button form="notes-form">Save notes</button></p>
+{{else}}
 <p><a href="/c/{{.Club.Slug}}/stats?season={{.Data.Round.Season}}">View Season {{.Data.Round.Season}} Stats &rarr;</a></p>
+{{end}}
+{{end}}
+
+{{/* An admin's note for one section: a text box in a preview, else the note, if any. */}}
+{{define "note"}}
+{{if .Editable}}
+<label class="note-box"><span class="muted">Your note (optional)</span>
+  <textarea name="note_{{.Section}}" form="notes-form" rows="3" maxlength="2000">{{.Body}}</textarea>
+</label>
+{{else if .Body}}
+<div class="host-note">{{.Body}}</div>
+{{end}}
 {{end}}
