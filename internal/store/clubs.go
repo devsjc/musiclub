@@ -7,8 +7,10 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"musiclub/internal/db"
 	"musiclub/internal/domain"
@@ -18,8 +20,11 @@ var (
 	ErrNotFound     = errors.New("not found")
 	ErrInvalidSlug  = errors.New("slug must be lowercase letters, digits and hyphens, e.g. friday-friends")
 	ErrNameRequired = errors.New("club name is required")
+	ErrNameTooLong  = fmt.Errorf("club name must be at most %d characters", maxClubName)
 	slugPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 )
+
+const maxClubName = 50
 
 type Clubs struct{ db *sql.DB }
 
@@ -42,6 +47,9 @@ func (s *Clubs) Create(ctx context.Context, slug, name string) (domain.Club, err
 	}
 	if name == "" {
 		return domain.Club{}, ErrNameRequired
+	}
+	if utf8.RuneCountInString(name) > maxClubName {
+		return domain.Club{}, ErrNameTooLong
 	}
 
 	res, err := s.db.ExecContext(ctx, `INSERT INTO clubs (slug, name) VALUES (?, ?)`, slug, name)

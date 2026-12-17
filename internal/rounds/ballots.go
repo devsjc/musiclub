@@ -6,10 +6,14 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"musiclub/internal/domain"
 	"musiclub/internal/store"
 )
+
+// maxComment is the longest comment on a favourite or best-fit song (the database also enforces it).
+const maxComment = 1000
 
 // SubmitBallot saves the ballot a voter posted. Guesses are in guess_<submission ID>
 // fields. The database enforces the voting rules.
@@ -34,13 +38,17 @@ func (s *Service) SubmitBallot(ctx context.Context, clubID, roundID, voterID int
 			guesses[subID] = playerID
 		}
 	}
+	favComment, fitComment := strings.TrimSpace(form.Get("favorite_comment")), strings.TrimSpace(form.Get("best_fit_comment"))
+	if utf8.RuneCountInString(favComment) > maxComment || utf8.RuneCountInString(fitComment) > maxComment {
+		return fmt.Errorf("%w: comments must be at most %d characters", store.ErrInvalidBallot, maxComment)
+	}
 	return s.ballots.Create(ctx, clubID, domain.Ballot{
 		RoundID:              roundID,
 		VoterID:              voterID,
 		FavoriteSubmissionID: favID,
-		FavoriteComment:      strings.TrimSpace(form.Get("favorite_comment")),
+		FavoriteComment:      favComment,
 		BestFitSubmissionID:  fitID,
-		BestFitComment:       strings.TrimSpace(form.Get("best_fit_comment")),
+		BestFitComment:       fitComment,
 		Guesses:              guesses,
 	}, s.now())
 }

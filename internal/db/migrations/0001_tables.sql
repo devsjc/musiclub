@@ -4,8 +4,9 @@
 
 CREATE TABLE clubs (
     id               INTEGER PRIMARY KEY,
-    slug             TEXT    NOT NULL UNIQUE,         -- used in URLs: /c/{slug}/...
-    name             TEXT    NOT NULL CHECK (name <> ''),
+    slug             TEXT    NOT NULL UNIQUE           -- used in URLs: /c/{slug}/...
+                     CHECK (slug <> '' AND slug NOT GLOB '*[^a-z0-9-]*' AND slug NOT GLOB '-*' AND slug NOT GLOB '*-' AND slug NOT GLOB '*--*'),
+    name             TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 50 AND name = lower(trim(name))),
     submission_days  INTEGER NOT NULL DEFAULT 14 CHECK (submission_days > 0),
     voting_days      INTEGER NOT NULL DEFAULT 14 CHECK (voting_days > 0),
     created_at       TEXT    NOT NULL DEFAULT (datetime('now'))
@@ -14,7 +15,7 @@ CREATE TABLE clubs (
 CREATE TABLE players (
     id          INTEGER PRIMARY KEY,
     club_id     INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
-    name        TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 50),
+    name        TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 50 AND name = lower(trim(name))),
     active      INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),   -- 0 = retired from future rounds
     is_admin    INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
     created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
@@ -104,9 +105,9 @@ CREATE TABLE ballots (
     round_id                  INTEGER NOT NULL,
     voter_id                  INTEGER NOT NULL,
     favorite_submission_id    INTEGER NOT NULL,
-    favorite_comment          TEXT,
+    favorite_comment          TEXT    CHECK (length(favorite_comment) <= 1000),
     best_fit_submission_id    INTEGER NOT NULL,
-    best_fit_comment          TEXT,
+    best_fit_comment          TEXT    CHECK (length(best_fit_comment) <= 1000),
     submitted_at              TEXT    NOT NULL DEFAULT (datetime('now')),
     UNIQUE (round_id, voter_id),                      -- rule 3
     UNIQUE (id, round_id),                            -- foreign key target
@@ -148,7 +149,7 @@ CREATE TABLE featured_quotes (
     category       TEXT    NOT NULL CHECK (category IN ('favorite','best_fit')),
     submission_id  INTEGER NOT NULL,
     ballot_id      INTEGER,                           -- where it came from, if a ballot
-    quote          TEXT    NOT NULL CHECK (quote <> ''),   -- snapshot; admin may trim it
+    quote          TEXT    NOT NULL CHECK (length(quote) BETWEEN 1 AND 1000),   -- snapshot; admin may trim it
     position       INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (submission_id, round_id) REFERENCES submissions(id, round_id),
     FOREIGN KEY (ballot_id, round_id)     REFERENCES ballots(id, round_id)

@@ -2,6 +2,7 @@ package db
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -44,4 +45,20 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	var n int
 	require.NoError(t, d.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n))
 	require.Equal(t, 5, n, "schema_migrations rows")
+}
+
+func TestClubChecks(t *testing.T) {
+	d, err := Open(":memory:")
+	require.NoError(t, err)
+	defer d.Close()
+
+	for _, c := range []struct{ slug, name string }{
+		{"", "ok"}, {"Bad", "ok"}, {"a b", "ok"}, {"-a", "ok"}, {"a-", "ok"}, {"a--b", "ok"},
+		{"ok", ""}, {"ok", "Upper"}, {"ok", " padded"}, {"ok", strings.Repeat("x", 51)},
+	} {
+		_, err := d.Exec(`INSERT INTO clubs (slug, name) VALUES (?, ?)`, c.slug, c.name)
+		require.Error(t, err, "slug %q name %q", c.slug, c.name)
+	}
+	_, err = d.Exec(`INSERT INTO clubs (slug, name) VALUES ('a-b-1', ?)`, strings.Repeat("x", 50))
+	require.NoError(t, err)
 }

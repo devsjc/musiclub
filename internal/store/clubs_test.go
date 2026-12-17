@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -47,6 +48,7 @@ func TestClubsCreateValidation(t *testing.T) {
 		{"", "x", ErrInvalidSlug},
 		{"-lead", "x", ErrInvalidSlug},
 		{"fine", "  ", ErrNameRequired},
+		{"fine", strings.Repeat("x", 51), ErrNameTooLong},
 	}
 	for _, c := range cases {
 		_, err := s.Create(ctx, c.slug, c.name)
