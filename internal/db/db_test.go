@@ -53,8 +53,16 @@ func TestClubChecks(t *testing.T) {
 	defer d.Close()
 
 	for _, c := range []struct{ slug, name string }{
-		{"", "ok"}, {"Bad", "ok"}, {"a b", "ok"}, {"-a", "ok"}, {"a-", "ok"}, {"a--b", "ok"},
-		{"ok", ""}, {"ok", "Upper"}, {"ok", " padded"}, {"ok", strings.Repeat("x", 51)},
+		{"", "ok"},
+		{"Bad", "ok"},
+		{"a b", "ok"},
+		{"-a", "ok"},
+		{"a-", "ok"},
+		{"a--b", "ok"},
+		{"ok", ""},
+		{"ok", "Upper"},
+		{"ok", " padded"},
+		{"ok", strings.Repeat("x", 51)},
 	} {
 		_, err := d.Exec(`INSERT INTO clubs (slug, name) VALUES (?, ?)`, c.slug, c.name)
 		require.Error(t, err, "slug %q name %q", c.slug, c.name)
