@@ -33,6 +33,7 @@ type Song struct {
 	Artist, Title string
 	URL           string
 	Note          string
+	Answer        string // to the round's question
 	LinkSource    string // "manual" or "matched"
 	IsBonus       bool   // their bonus track for the season
 	ExternalID    string // the suggestion's video ID, for matched links
@@ -51,6 +52,7 @@ func (s *Service) SuggestLinks(ctx context.Context, artist, title string) ([]lin
 // round must be submitting and before its deadline.
 func (s *Service) SubmitSong(ctx context.Context, clubID, roundID, playerID int64, song Song) (domain.Submission, error) {
 	artist, title, note := strings.TrimSpace(song.Artist), strings.TrimSpace(song.Title), strings.TrimSpace(song.Note)
+	answer := strings.TrimSpace(song.Answer)
 	switch {
 	case artist == "":
 		return domain.Submission{}, ErrArtistRequired
@@ -60,6 +62,8 @@ func (s *Service) SubmitSong(ctx context.Context, clubID, roundID, playerID int6
 		return domain.Submission{}, ErrSongFieldLong
 	case utf8.RuneCountInString(note) > maxNote:
 		return domain.Submission{}, ErrNoteTooLong
+	case utf8.RuneCountInString(answer) > maxAnswer:
+		return domain.Submission{}, ErrAnswerTooLong
 	}
 	key := songkey.Key(artist, title)
 	if key == "" {
@@ -80,6 +84,6 @@ func (s *Service) SubmitSong(ctx context.Context, clubID, roundID, playerID int6
 	}
 
 	return s.subs.Create(ctx, clubID, roundID, playerID, store.Song{
-		Artist: artist, Title: title, URL: finalURL, URLService: service, LinkSource: source, ExternalID: externalID, Note: note, SongKey: key, IsBonus: song.IsBonus,
+		Artist: artist, Title: title, URL: finalURL, URLService: service, LinkSource: source, ExternalID: externalID, Note: note, SongKey: key, Answer: answer, IsBonus: song.IsBonus,
 	}, s.now())
 }

@@ -16,7 +16,7 @@ var (
 )
 
 const roundCols = `id, club_id, month, season, is_final, COALESCE(picker_id, 0), COALESCE(picker_name, ''),
-	COALESCE(theme, ''), phase, due_at, closed_at`
+	COALESCE(theme, ''), phase, due_at, closed_at, COALESCE(question, '')`
 
 // ChoosePicker is given the IDs of the eligible players (never empty) and
 // returns the one to use. Keeping the random choice outside the store lets the
@@ -73,15 +73,15 @@ func (s *Rounds) Create(ctx context.Context, clubID int64, month string, now tim
 // SetTheme stores the theme and opens the submission window: the round moves
 // to submitting with a deadline of now plus the club's submission_days. Only
 // the round's picker or an admin may do this, and only while it is theme_pending.
-func (s *Rounds) SetTheme(ctx context.Context, clubID, roundID, playerID int64, theme string, now time.Time) error {
+func (s *Rounds) SetTheme(ctx context.Context, clubID, roundID, playerID int64, theme, question string, now time.Time) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE rounds
-		    SET theme = ?, phase = 'submitting',
+		    SET theme = ?, question = NULLIF(?, ''), phase = 'submitting',
 		        submissions_due_at = datetime(?, '+' || (SELECT submission_days FROM clubs WHERE id = rounds.club_id) || ' days')
 		  WHERE club_id = ? AND id = ? AND phase = 'theme_pending'
 		    AND EXISTS (SELECT 1 FROM players p WHERE p.id = ? AND p.club_id = rounds.club_id AND p.active
 		                   AND (p.is_admin OR p.id = picker_id))`,
-		theme, now.UTC().Format(sqliteTime), clubID, roundID, playerID)
+		theme, question, now.UTC().Format(sqliteTime), clubID, roundID, playerID)
 	if err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ func (s *Rounds) Season(ctx context.Context, clubID int64) (SeasonProgress, erro
 func getRound(ctx context.Context, q db.Queryer, where string, args ...any) (domain.Round, error) {
 	return queryOne(ctx, q, func(rows *sql.Rows, r *domain.Round) error {
 		var due, closed sql.NullString
-		err := rows.Scan(&r.ID, &r.ClubID, &r.Month, &r.Season, &r.IsFinal, &r.PickerID, &r.PickerName, &r.Theme, &r.Phase, &due, &closed)
+		err := rows.Scan(&r.ID, &r.ClubID, &r.Month, &r.Season, &r.IsFinal, &r.PickerID, &r.PickerName, &r.Theme, &r.Phase, &due, &closed, &r.Question)
 		if err != nil {
 			return err
 		}

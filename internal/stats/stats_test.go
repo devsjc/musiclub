@@ -37,7 +37,7 @@ func setupClosedRound(t *testing.T) (*Store, *rounds.Service, domain.Club, domai
 	// Round
 	r, err := svc.StartRound(ctx, club.ID, "2026-03")
 	require.NoError(t, err)
-	require.NoError(t, svc.SetTheme(ctx, club.ID, r.ID, r.PickerID, "Rain"))
+	require.NoError(t, svc.SetTheme(ctx, club.ID, r.ID, r.PickerID, "Rain", ""))
 
 	// Submissions
 	sub1, err := svc.SubmitSong(ctx, club.ID, r.ID, sam.ID, rounds.Song{Artist: "Queen", Title: "Song 1", URL: "https://example.com/1"})
@@ -139,7 +139,7 @@ func TestClubStats(t *testing.T) {
 	ctx := context.Background()
 	open, err := store.NewRounds(statsStore.db).Current(ctx, club.ID)
 	require.NoError(t, err)
-	require.NoError(t, svc.SetTheme(ctx, club.ID, open.ID, open.PickerID, "Sun"))
+	require.NoError(t, svc.SetTheme(ctx, club.ID, open.ID, open.PickerID, "Sun", ""))
 	for _, bonus := range []bool{false, true} {
 		_, err = svc.SubmitSong(ctx, club.ID, open.ID, pat.ID, rounds.Song{Artist: "Nina", Title: "Song 4", URL: "https://example.com/4", IsBonus: bonus})
 		require.NoError(t, err)

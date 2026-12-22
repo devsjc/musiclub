@@ -22,7 +22,7 @@ func TestFinalFlow(t *testing.T) {
 	for _, month := range []string{"2026-04", "2026-05"} { // the other two pick, and nobody plays
 		r, err := e.rounds.Create(ctx, c.ID, month, time.Now(), func(ids []int64) int64 { return ids[0] })
 		require.NoError(t, err)
-		require.NoError(t, e.rounds.SetTheme(ctx, c.ID, r.ID, sam.ID, "Sun", time.Now())) // sam is an admin
+		require.NoError(t, e.rounds.SetTheme(ctx, c.ID, r.ID, sam.ID, "Sun", "", time.Now())) // sam is an admin
 		require.NoError(t, e.rounds.ForceAdvance(ctx, c.ID, r.ID, time.Now()))
 		require.NoError(t, e.rounds.ForceAdvance(ctx, c.ID, r.ID, time.Now()))
 		require.NoError(t, e.rounds.Publish(ctx, c.ID, r.ID, time.Now()))

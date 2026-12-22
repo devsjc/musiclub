@@ -48,7 +48,7 @@ func (e *roundsEnv) closeRound(t *testing.T, r domain.Round) {
 	t.Helper()
 	ctx, now := context.Background(), time.Now()
 	if !r.IsFinal {
-		require.NoError(t, e.rounds.SetTheme(ctx, r.ClubID, r.ID, r.PickerID, "Rain", now))
+		require.NoError(t, e.rounds.SetTheme(ctx, r.ClubID, r.ID, r.PickerID, "Rain", "", now))
 		require.NoError(t, e.rounds.ForceAdvance(ctx, r.ClubID, r.ID, now))
 	}
 	require.NoError(t, e.rounds.ForceAdvance(ctx, r.ClubID, r.ID, now))
@@ -137,17 +137,17 @@ func TestRoundsSetTheme(t *testing.T) {
 	require.Equal(t, sam.ID, r.PickerID)
 	now := time.Date(2026, 1, 5, 12, 30, 0, 0, time.UTC)
 
-	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, kit.ID, "Rain", now), ErrNotPicker, "non-picker")
-	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.other.ID, r.ID, sam.ID, "Rain", now), ErrNotFound, "other club")
+	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, kit.ID, "Rain", "", now), ErrNotPicker, "non-picker")
+	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.other.ID, r.ID, sam.ID, "Rain", "", now), ErrNotFound, "other club")
 	got, _ := e.rounds.Get(ctx, e.club.ID, r.ID)
 	require.Equal(t, domain.PhaseThemePending, got.Phase, "rejected writes changed the round")
 
 	// An admin can set it on the picker's behalf, but only in their own club.
 	foreign, err := e.players.Create(ctx, e.other.ID, "foreign", true)
 	require.NoError(t, err)
-	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, foreign.ID, "Rain", now), ErrNotPicker, "another club's admin")
+	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, foreign.ID, "Rain", "", now), ErrNotPicker, "another club's admin")
 	require.NoError(t, e.players.SetAdmin(ctx, e.club.ID, kit.ID, true))
-	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, kit.ID, "Rain", now))
+	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, kit.ID, "Rain", "", now))
 	got, err = e.rounds.ByMonth(ctx, e.club.ID, "2026-01")
 	require.NoError(t, err)
 	require.Equal(t, domain.PhaseSubmitting, got.Phase)
@@ -156,7 +156,7 @@ func TestRoundsSetTheme(t *testing.T) {
 	require.NotNil(t, got.DueAt)
 	require.True(t, got.DueAt.Equal(wantDue), "due = %v, want %v", got.DueAt, wantDue)
 
-	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, sam.ID, "Sun", now), ErrWrongPhase, "second SetTheme")
+	require.ErrorIs(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, sam.ID, "Sun", "", now), ErrWrongPhase, "second SetTheme")
 }
 
 func TestRoundsAreClubScoped(t *testing.T) {

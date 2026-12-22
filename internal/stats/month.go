@@ -23,6 +23,7 @@ type Song struct {
 	Submitter                   string
 	IsBonus                     bool
 	Artist, Title, URL, Note    string
+	Answer                      string // to the round's question
 	FavoriteVotes, BestFitVotes int
 	Guesses                     // of who submitted it
 	Reviews                     []Review
@@ -87,9 +88,9 @@ func (s *Store) MonthSummary(ctx context.Context, roundID int64, preview bool) (
 
 func (s *Store) songs(ctx context.Context, roundID int64, guessView string) ([]Song, error) {
 	songs, err := db.Query(ctx, s.db, func(r *sql.Rows, v *Song) error {
-		return r.Scan(&v.ID, &v.PlayerID, &v.Submitter, &v.IsBonus, &v.Artist, &v.Title, &v.URL, &v.Note,
+		return r.Scan(&v.ID, &v.PlayerID, &v.Submitter, &v.IsBonus, &v.Artist, &v.Title, &v.URL, &v.Note, &v.Answer,
 			&v.FavoriteVotes, &v.BestFitVotes, &v.Correct, &v.Total)
-	}, `SELECT s.id, p.id, p.name, s.is_bonus, s.artist, s.title, s.url, COALESCE(s.note, ''), t.favorite, t.best_fit,
+	}, `SELECT s.id, p.id, p.name, s.is_bonus, s.artist, s.title, s.url, COALESCE(s.note, ''), COALESCE(s.answer, ''), t.favorite, t.best_fit,
 		       (SELECT COALESCE(SUM(correct), 0) FROM `+guessView+` g WHERE g.submission_id = s.id),
 		       (SELECT COUNT(*)                  FROM `+guessView+` g WHERE g.submission_id = s.id)
 		  FROM submissions s

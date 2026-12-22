@@ -156,6 +156,15 @@
 {{end}}
 
 {{end}}
+{{with .Data.Round.Question}}
+<h2>Question of the Round</h2>
+<p>{{.}}</p>
+<ul>
+  {{range $.Data.Summary.Songs}}{{if .Answer}}<li><strong>{{.Submitter}}</strong>: {{.Answer}}</li>
+  {{end}}{{end}}
+</ul>
+{{end}}
+
 {{with .Data.Current}}
 <h2>Next Up</h2>
 <p><a href="/c/{{$.Club.Slug}}/rounds/{{.Month}}">{{.Month}}</a>: {{.Summary}}.</p>

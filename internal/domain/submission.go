@@ -16,6 +16,7 @@ type Submission struct {
 	LinkSource  string // matched | manual
 	ExternalID  string // the service's ID when matched; empty otherwise
 	Note        string
+	Answer      string // to the round's question
 	SongKey     string // normalised duplicate key (DESIGN.md §5.3)
 	SubmittedAt time.Time
 	Position    *int // shuffled display order, set when voting opens

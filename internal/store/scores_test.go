@@ -27,7 +27,7 @@ func newScores(t *testing.T) *scoreEnv {
 	}
 	r, err := e.rounds.Create(context.Background(), e.club.ID, "2026-03", t0, first)
 	require.NoError(t, err)
-	require.NoError(t, e.rounds.SetTheme(context.Background(), e.club.ID, r.ID, r.PickerID, "Rain", t0))
+	require.NoError(t, e.rounds.SetTheme(context.Background(), e.club.ID, r.ID, r.PickerID, "Rain", "", t0))
 	e.round = r
 	return e
 }

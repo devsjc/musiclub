@@ -227,7 +227,7 @@ func TestBonusTrackRules(t *testing.T) {
 	require.NoError(t, e.rounds.Publish(ctx, e.club.ID, e.round.ID, t0))
 	next, err := e.rounds.Create(ctx, e.club.ID, "2026-04", t0, first)
 	require.NoError(t, err)
-	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, next.ID, next.PickerID, "Sun", t0))
+	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, next.ID, next.PickerID, "Sun", "", t0))
 	e.round = next
 	_, err = submit(e.sam, "later", true)
 	require.ErrorIs(t, err, ErrBonusUsed)

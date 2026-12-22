@@ -64,13 +64,13 @@ var (
 		refuse(http.StatusConflict, "", store.ErrBonusUsed),
 		refuse(http.StatusUnprocessableEntity, "",
 			rounds.ErrArtistRequired, rounds.ErrTitleRequired, rounds.ErrSongFieldLong, rounds.ErrSongUnreadable,
-			rounds.ErrNoteTooLong, rounds.ErrMatchedLink, linkresolver.ErrURLRequired, linkresolver.ErrURLTooLong,
+			rounds.ErrNoteTooLong, rounds.ErrAnswerTooLong, rounds.ErrMatchedLink, linkresolver.ErrURLRequired, linkresolver.ErrURLTooLong,
 			linkresolver.ErrURLInvalid),
 	}
 	themeRefusals = refusals{
 		refuse(http.StatusForbidden, "", store.ErrNotPicker),
 		refuse(http.StatusConflict, "The theme has already been set.", store.ErrWrongPhase),
-		refuse(http.StatusUnprocessableEntity, "", rounds.ErrThemeRequired, rounds.ErrThemeTooLong),
+		refuse(http.StatusUnprocessableEntity, "", rounds.ErrThemeRequired, rounds.ErrThemeTooLong, rounds.ErrQuestionTooLong),
 	}
 	ballotRefusals = refusals{
 		refuse(http.StatusConflict, "Voting isn't open for this round.", store.ErrWrongPhase, store.ErrDeadlinePassed),

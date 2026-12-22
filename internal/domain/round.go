@@ -22,6 +22,7 @@ type Round struct {
 	PickerID   int64  // zero for a final
 	PickerName string
 	Theme      string // empty until the picker sets it
+	Question   string // the picker's optional question for everyone
 	Phase      Phase
 	DueAt      *time.Time // the current phase's deadline, if it has one
 	ClosedAt   *time.Time
