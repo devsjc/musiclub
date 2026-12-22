@@ -30,7 +30,7 @@ func TestFetchRetriesFailuresButNotAtOnce(t *testing.T) {
 	require.NoError(t, err)
 	r, err := rounds.Create(ctx, club.ID, "2026-03", now, func(ids []int64) int64 { return ids[0] })
 	require.NoError(t, err)
-	require.NoError(t, rounds.SetTheme(ctx, club.ID, r.ID, r.PickerID, "Rain", now))
+	require.NoError(t, rounds.SetTheme(ctx, club.ID, r.ID, r.PickerID, "Rain", "", now))
 	for _, p := range players {
 		_, err := store.NewSubmissions(d).Create(ctx, club.ID, r.ID, p.ID, store.Song{
 			Title: "T", Artist: "A", URL: p.Name, URLService: "other", LinkSource: "manual", SongKey: p.Name,

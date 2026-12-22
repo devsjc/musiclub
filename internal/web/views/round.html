@@ -10,6 +10,7 @@
   {{if .CanSetTheme}}
   <form method="post" action="/c/{{$.Club.Slug}}/rounds/{{.Month}}/theme">
     <p><input type="text" name="theme" placeholder="Theme" maxlength="100" required></p>
+    <p><input type="text" name="question" placeholder="Question of the round (optional)" maxlength="100"></p>
     <button>Set theme</button>
   </form>
   {{end}}

@@ -19,7 +19,7 @@ func submittingRound(t *testing.T) (*Service, domain.Club, domain.Player, domain
 	ctx := context.Background()
 	r, err := s.StartRound(ctx, club.ID, "2026-03")
 	require.NoError(t, err)
-	require.NoError(t, s.SetTheme(ctx, club.ID, r.ID, sam.ID, "Rain"))
+	require.NoError(t, s.SetTheme(ctx, club.ID, r.ID, sam.ID, "Rain", ""))
 	return s, club, sam, r
 }
 
@@ -80,4 +80,24 @@ func TestSubmitSongNeedsOpenWindow(t *testing.T) {
 	s.now = func() time.Time { return opened.Add(14 * 24 * time.Hour) }
 	_, err = s.SubmitSong(ctx, club.ID, r.ID, sam.ID, song)
 	require.ErrorIs(t, err, store.ErrDeadlinePassed, "at the deadline")
+}
+
+func TestQuestionAndAnswer(t *testing.T) {
+	s, club, sam, _ := newService(t)
+	ctx := context.Background()
+	r, err := s.StartRound(ctx, club.ID, "2026-03")
+	require.NoError(t, err)
+	require.ErrorIs(t, s.SetTheme(ctx, club.ID, r.ID, sam.ID, "Rain", strings.Repeat("x", 101)), ErrQuestionTooLong)
+	require.NoError(t, s.SetTheme(ctx, club.ID, r.ID, sam.ID, "Rain", " Favourite biscuit? "))
+
+	song := Song{Artist: "Queen", Title: "Radio Ga Ga", URL: "https://example.com/x", Answer: strings.Repeat("x", 201)}
+	_, err = s.SubmitSong(ctx, club.ID, r.ID, sam.ID, song)
+	require.ErrorIs(t, err, ErrAnswerTooLong)
+
+	song.Answer = " Hobnob "
+	_, err = s.SubmitSong(ctx, club.ID, r.ID, sam.ID, song)
+	require.NoError(t, err)
+	got, err := s.subs.ByPlayer(ctx, club.ID, r.ID, sam.ID)
+	require.NoError(t, err)
+	require.Equal(t, "Hobnob", got.Answer)
 }

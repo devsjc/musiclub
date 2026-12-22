@@ -18,13 +18,17 @@ import (
 )
 
 const (
-	maxTheme = 100
+	maxTheme    = 100
+	maxQuestion = 100
+	maxAnswer   = 200
 )
 
 var (
-	ErrInvalidMonth  = errors.New("month must look like 2026-03")
-	ErrThemeRequired = errors.New("a theme is required")
-	ErrThemeTooLong  = errors.New("the theme must be at most 100 characters")
+	ErrInvalidMonth    = errors.New("month must look like 2026-03")
+	ErrThemeRequired   = errors.New("a theme is required")
+	ErrThemeTooLong    = errors.New("the theme must be at most 100 characters")
+	ErrQuestionTooLong = errors.New("the question must be at most 100 characters")
+	ErrAnswerTooLong   = errors.New("the answer must be at most 200 characters")
 )
 
 type Service struct {
@@ -65,15 +69,17 @@ func (s *Service) StartRound(ctx context.Context, clubID int64, month string) (d
 }
 
 // SetTheme records the theme, from its picker or an admin, and opens the submission window.
-func (s *Service) SetTheme(ctx context.Context, clubID, roundID, playerID int64, theme string) error {
-	theme = strings.TrimSpace(theme)
+func (s *Service) SetTheme(ctx context.Context, clubID, roundID, playerID int64, theme, question string) error {
+	theme, question = strings.TrimSpace(theme), strings.TrimSpace(question)
 	switch {
 	case theme == "":
 		return ErrThemeRequired
 	case utf8.RuneCountInString(theme) > maxTheme:
 		return ErrThemeTooLong
+	case utf8.RuneCountInString(question) > maxQuestion:
+		return ErrQuestionTooLong
 	}
-	return s.rounds.SetTheme(ctx, clubID, roundID, playerID, theme, s.now())
+	return s.rounds.SetTheme(ctx, clubID, roundID, playerID, theme, question, s.now())
 }
 
 func (s *Service) choose(ids []int64) int64 { return ids[s.intn(len(ids))] }

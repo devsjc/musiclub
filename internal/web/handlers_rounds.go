@@ -129,13 +129,13 @@ func (s *Server) requirePlayer(w http.ResponseWriter, r *http.Request) (*domain.
 // songForm is the submission form's fields: what the viewer just posted, if it
 // was rejected.
 type songForm struct {
-	Artist, Title, URL, Note string
-	Bonus                    bool // it is their bonus track
+	Artist, Title, URL, Note, Answer string
+	Bonus                            bool // it is their bonus track
 }
 
 func postedSong(r *http.Request) songForm {
 	return songForm{
-		Artist: r.FormValue("artist"), Title: r.FormValue("title"), URL: r.FormValue("url"), Note: r.FormValue("note"),
+		Artist: r.FormValue("artist"), Title: r.FormValue("title"), URL: r.FormValue("url"), Note: r.FormValue("note"), Answer: r.FormValue("answer"),
 		Bonus: r.FormValue("bonus") != "",
 	}
 }
@@ -336,7 +336,7 @@ func (s *Server) handleSubmission(w http.ResponseWriter, r *http.Request, round 
 	// A confirmed suggestion arrives as candidate_index plus that candidate's
 	// match_<i>_* fields; a pasted link arrives as url.
 	form := postedSong(r)
-	song := rounds.Song{Artist: form.Artist, Title: form.Title, URL: form.URL, Note: form.Note, IsBonus: form.Bonus, LinkSource: "manual"}
+	song := rounds.Song{Artist: form.Artist, Title: form.Title, URL: form.URL, Note: form.Note, Answer: form.Answer, IsBonus: form.Bonus, LinkSource: "manual"}
 	if r.FormValue("link_source") == "matched" {
 		prefix := "match_" + r.FormValue("candidate_index") + "_"
 		song.LinkSource = "matched"
@@ -353,7 +353,7 @@ func (s *Server) handleSubmission(w http.ResponseWriter, r *http.Request, round 
 
 	_, err := s.roundSvc.SubmitSong(ctx, round.ClubID, round.ID, player.ID, song)
 	s.finish(w, r, err, "/rounds/"+round.Month, submitRefusals, func(status int, msg string) {
-		s.renderRoundForm(w, r, status, round, msg, songForm{Artist: song.Artist, Title: song.Title, URL: song.URL, Note: song.Note, Bonus: song.IsBonus})
+		s.renderRoundForm(w, r, status, round, msg, songForm{Artist: song.Artist, Title: song.Title, URL: song.URL, Note: song.Note, Answer: song.Answer, Bonus: song.IsBonus})
 	})
 }
 
@@ -369,7 +369,7 @@ func (s *Server) handleSetTheme(w http.ResponseWriter, r *http.Request, round do
 	if !ok {
 		return
 	}
-	err := s.roundSvc.SetTheme(r.Context(), round.ClubID, round.ID, player.ID, r.FormValue("theme"))
+	err := s.roundSvc.SetTheme(r.Context(), round.ClubID, round.ID, player.ID, r.FormValue("theme"), r.FormValue("question"))
 	s.finishRound(w, r, round, err, themeRefusals)
 }
 

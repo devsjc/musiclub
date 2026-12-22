@@ -10,7 +10,7 @@ import (
 )
 
 const submissionCols = `id, round_id, player_id, (SELECT name FROM players WHERE id = player_id), is_bonus, title, artist, url, url_service, link_source,
-	COALESCE(external_id, ''), COALESCE(note, ''), song_key, submitted_at, position`
+	COALESCE(external_id, ''), COALESCE(note, ''), COALESCE(answer, ''), song_key, submitted_at, position`
 
 type Submissions struct{ db *sql.DB }
 
@@ -24,6 +24,7 @@ type Song struct {
 	LinkSource    string
 	ExternalID    string
 	Note          string
+	Answer        string
 	SongKey       string
 	IsBonus       bool // the player's bonus track
 }
@@ -33,10 +34,10 @@ type Song struct {
 // and hasn't already submitted (or, for a bonus track, played one this season).
 func (s *Submissions) Create(ctx context.Context, clubID, roundID, playerID int64, song Song, now time.Time) (domain.Submission, error) {
 	sub, err := queryOne(ctx, s.db, scanSubmission,
-		`INSERT INTO submissions (club_id, round_id, player_id, bonus_season_id, title, artist, url, url_service, link_source, external_id, note, song_key, submitted_at)
-		 VALUES (?1, ?2, ?3, iif(?4, (SELECT season_id FROM rounds WHERE id = ?2), NULL), ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?)
+		`INSERT INTO submissions (club_id, round_id, player_id, bonus_season_id, title, artist, url, url_service, link_source, external_id, note, answer, song_key, submitted_at)
+		 VALUES (?1, ?2, ?3, iif(?4, (SELECT season_id FROM rounds WHERE id = ?2), NULL), ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?)
 		 RETURNING `+submissionCols,
-		clubID, roundID, playerID, song.IsBonus, song.Title, song.Artist, song.URL, song.URLService, song.LinkSource, song.ExternalID, song.Note, song.SongKey,
+		clubID, roundID, playerID, song.IsBonus, song.Title, song.Artist, song.URL, song.URLService, song.LinkSource, song.ExternalID, song.Note, song.Answer, song.SongKey,
 		now.UTC().Format(sqliteTime))
 	return sub, ruleError(err, ErrNotFound)
 }
@@ -103,7 +104,7 @@ func (s *Submissions) SetSongKey(ctx context.Context, clubID, roundID, submissio
 func scanSubmission(r *sql.Rows, sub *domain.Submission) error {
 	var at string
 	err := r.Scan(&sub.ID, &sub.RoundID, &sub.PlayerID, &sub.Submitter, &sub.IsBonus, &sub.Title, &sub.Artist, &sub.URL, &sub.URLService,
-		&sub.LinkSource, &sub.ExternalID, &sub.Note, &sub.SongKey, &at, &sub.Position)
+		&sub.LinkSource, &sub.ExternalID, &sub.Note, &sub.Answer, &sub.SongKey, &at, &sub.Position)
 	if err != nil {
 		return err
 	}

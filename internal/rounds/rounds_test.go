@@ -64,11 +64,11 @@ func TestSetThemeValidation(t *testing.T) {
 		{"   ", ErrThemeRequired},
 		{strings.Repeat("x", maxTheme+1), ErrThemeTooLong},
 	} {
-		err := s.SetTheme(ctx, club.ID, r.ID, sam.ID, c.theme)
+		err := s.SetTheme(ctx, club.ID, r.ID, sam.ID, c.theme, "")
 		require.ErrorIs(t, err, c.want, "SetTheme(%.10q)", c.theme)
 	}
 
-	require.NoError(t, s.SetTheme(ctx, club.ID, r.ID, sam.ID, "  Rain "))
+	require.NoError(t, s.SetTheme(ctx, club.ID, r.ID, sam.ID, "  Rain ", ""))
 	got, err := s.rounds.Get(ctx, club.ID, r.ID)
 	require.NoError(t, err)
 	require.Equal(t, "Rain", got.Theme)

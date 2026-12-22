@@ -39,7 +39,7 @@ func newFinal(t *testing.T) *finalEnv {
 		r, err := e.rounds.Create(ctx, e.club.ID, month, t0, first)
 		require.NoError(t, err)
 		require.False(t, r.IsFinal)
-		require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, r.PickerID, "Theme", t0))
+		require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, r.PickerID, "Theme", "", t0))
 		var subs []domain.Submission
 		for _, p := range e.members {
 			sub, err := NewSubmissions(e.rounds.db).Create(ctx, e.club.ID, r.ID, p.ID, song(month+p.Name), t0)
@@ -135,7 +135,7 @@ func TestFinalDoesNotWaitForAPlayerWithEveryFinalist(t *testing.T) {
 	subs := NewSubmissions(e.rounds.db)
 	r, err := e.rounds.Create(ctx, e.club.ID, "2026-01", t0, first)
 	require.NoError(t, err)
-	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, r.PickerID, "Rain", t0))
+	require.NoError(t, e.rounds.SetTheme(ctx, e.club.ID, r.ID, r.PickerID, "Rain", "", t0))
 	sa, err := subs.Create(ctx, e.club.ID, r.ID, a.ID, song("a"), t0)
 	require.NoError(t, err)
 	sr, err := subs.Create(ctx, e.club.ID, r.ID, retired.ID, song("r"), t0)

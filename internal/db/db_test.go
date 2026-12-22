@@ -44,7 +44,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	require.NoError(t, Migrate(d), "second Migrate")
 	var n int
 	require.NoError(t, d.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n))
-	require.Equal(t, 5, n, "schema_migrations rows")
+	require.Equal(t, 6, n, "schema_migrations rows")
 }
 
 func TestClubChecks(t *testing.T) {
