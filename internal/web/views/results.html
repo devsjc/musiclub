@@ -1,4 +1,5 @@
 {{define "content"}}
+<div class="results">
 {{template "crumbs" .}}
 {{if .Data.Preview}}
 <form id="notes-form" class="preview" method="post" action="/c/{{.Club.Slug}}/admin/rounds/{{.Data.Round.Month}}/notes">
@@ -19,8 +20,8 @@
 <div class="winners">
   {{$category := ""}}
   {{range .Winners}}
-  {{if ne .Category $category}}{{$category = .Category}}<h3>{{if eq .Category "favorite"}}Best Song{{else if eq .Category "best_fit"}}Best Theme Fit{{else}}Most Votes Overall{{end}}</h3>{{end}}
-  <div class="tab {{if eq .Category "favorite"}}best-song{{else if eq .Category "best_fit"}}best-theme{{else}}best-both{{end}}">
+  {{if ne .Category $category}}{{$category = .Category}}<h3>{{if eq .Category "favorite"}}Best Song{{else}}Best Theme Fit{{end}}</h3>{{end}}
+  <div class="tab {{if eq .Category "favorite"}}best-song{{else}}best-theme{{end}}">
     {{template "tab-row" .Title}}
     {{template "tab-name" .Submitter}}
     {{template "tab-row" .Artist}}
@@ -175,6 +176,7 @@
 {{else}}
 <p><a href="/c/{{.Club.Slug}}/stats?season={{.Data.Round.Season}}">View Season {{.Data.Round.Season}} Stats &rarr;</a></p>
 {{end}}
+</div>
 {{end}}
 
 {{/* An admin's note for one section: a text box in a preview, else the note, if any. */}}

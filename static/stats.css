@@ -97,3 +97,15 @@ summary.more { color: var(--accent); font-size: .9rem; &::before { content: "▸
   .box { fill: var(--card); stroke: var(--line); }
   @media (width >= 40rem) { font-size: 10.5px; }
 }
+
+/* Results fade up once, as each block first scrolls into view (Chrome/Safari; elsewhere just static) */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .results > * {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+    @keyframes rise { from { opacity: 0; translate: 0 1rem; } }
+  }
+}

@@ -35,7 +35,7 @@ func (s Song) Votes() int { return s.FavoriteVotes + s.BestFitVotes }
 // Review is a vote for a song, and what the voter said, if anything.
 type Review struct{ Category, Voter, Comment string }
 
-// Winner is a song that won a category: favorite, best_fit or overall.
+// Winner is a song that won a category: favorite or best_fit.
 type Winner struct {
 	Category                 string
 	Submitter, Artist, Title string
@@ -154,8 +154,8 @@ func (s *Store) winners(ctx context.Context, roundID int64) ([]Winner, error) {
 		  FROM winners w
 		  JOIN submissions s ON s.id = w.submission_id
 		  JOIN players p     ON p.id = s.player_id
-		 WHERE w.round_id = ?
-		 ORDER BY CASE w.category WHEN 'favorite' THEN 1 WHEN 'best_fit' THEN 2 ELSE 3 END, s.position, s.id`, roundID)
+		 WHERE w.round_id = ? AND w.category IN ('favorite', 'best_fit')
+		 ORDER BY w.category = 'best_fit', s.position, s.id`, roundID)
 }
 
 func (s *Store) guesses(ctx context.Context, roundID int64, guessView string) (map[int64]map[int64]Guess, error) {

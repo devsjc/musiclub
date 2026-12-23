@@ -109,14 +109,13 @@ func TestMonthSummary(t *testing.T) {
 	sum, err := statsStore.MonthSummary(context.Background(), r.ID, false)
 	require.NoError(t, err)
 
-	// Kit and Sam tie for best song; Pat wins best fit, and has the most votes overall.
+	// Kit and Sam tie for best song; Pat wins best fit.
 	var winners []string
 	for _, w := range sum.Winners {
 		winners = append(winners, w.Category+" "+w.Submitter)
 	}
-	require.ElementsMatch(t, []string{"favorite kit", "favorite sam", "best_fit pat", "overall pat"}, winners)
+	require.ElementsMatch(t, []string{"favorite kit", "favorite sam", "best_fit pat"}, winners)
 	require.Equal(t, []Quote{{Text: "Pat fits rain!"}}, sum.Winners[2].Quotes)
-	require.Empty(t, sum.Winners[3].Quotes)
 
 	require.Len(t, sum.Songs, 3)
 	top := sum.Songs[0]
